@@ -20,8 +20,11 @@ CHANGELOG.md
 .codex/**
 **/AGENTS.md
 CONTRIBUTING.md
+# 本地研究文档：整体不入库（用户最新的 1.7 流水线研究单独声明，禁止跟踪）
 docs/*
-doxs/
+docs/RimWorld17-XML-Text-Translation-Pipeline.md
+# 本机工作数据：游戏解包、反编译产物、探针工程、GGUF 模型
+.local/
 .ilspy/
 .tools/
 .spec-workflow/
