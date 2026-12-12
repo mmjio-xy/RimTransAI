@@ -96,38 +96,23 @@ public static class TranslationCleanupService
     }
 
     /// <summary>
-    /// 把清理计划落盘到语言目录：先删除计划涉及的顶层目录（`DefInjected/`、`Keyed/`），再写入全部文件。
-    /// 与官方行为一致——清理是「删除重建」而非「就地修改」，因此调用方必须先确认（官方会提示禁用 Mod / 解包）。
+    /// 旧入口：原位落盘（删除重建）。B01 起永久拒绝——该实现会递归删除语言目录，且无法证明文件归属，
+    /// 已由修复方案 S1/P0-1 判定为不可接受的数据损失风险。保留签名仅为过渡期编译兼容。
+    /// 后续的安全入口是 B11 的 <c>CleanupPreview</c> / <c>ExportNew</c>（仅隔离另存 + 独立回读）。
     /// </summary>
+    [Obsolete("原位清理写入已禁用（B01 安全封口）；请等待 B11 的 CleanupPreview/ExportNew 隔离发布接口。", error: false)]
     public static IReadOnlyList<string> Apply(TranslationCleanupOutcome plan, string languageRoot)
     {
-        if (!plan.Success)
-            throw new InvalidOperationException(plan.FailureReason ?? "清理计划未成功，拒绝落盘。");
-        if (string.IsNullOrWhiteSpace(languageRoot) || !Directory.Exists(languageRoot))
-            throw new DirectoryNotFoundException($"语言目录不存在：{languageRoot}");
-
-        foreach (var topDirectory in plan.Files
-                     .Select(file => file.RelativePath.Replace('\\', '/').Split('/')[0])
-                     .Distinct(StringComparer.OrdinalIgnoreCase))
-        {
-            var target = Path.Combine(languageRoot, topDirectory);
-            if (Directory.Exists(target)) Directory.Delete(target, recursive: true);
-        }
-
-        var written = new List<string>();
-        var utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
-        foreach (var file in plan.Files)
-        {
-            var target = Path.Combine(
-                languageRoot,
-                file.RelativePath.Replace('\\', '/').Replace('/', Path.DirectorySeparatorChar));
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            File.WriteAllText(target, file.Content, utf8);
-            written.Add(target);
-        }
-
-        return written;
+        _ = plan;
+        _ = languageRoot;
+        ThrowInPlaceCleanupDisabled();
+        return [];
     }
+
+    private static void ThrowInPlaceCleanupDisabled() =>
+        throw new NotSupportedException(
+            "原位清理写入已禁用：旧 Apply 会递归删除语言目录，可能造成不可恢复的数据损失。" +
+            "当前仅提供只读计划；请等待 B11 的已验证计划与隔离发布流程。");
 
     private static bool TryResolve(AppConfig config, out string gameRoot, out string assemblyPath, out string? failure)
     {

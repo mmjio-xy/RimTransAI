@@ -42,7 +42,7 @@ public partial class TranslationToolsViewModel : ViewModelBase
 
     [ObservableProperty] private string _language = "ChineseSimplified";
     [ObservableProperty] private string _targetLanguagePath = string.Empty;
-    [ObservableProperty] private string _status = "先选择语言并生成清理计划，确认后再写入。";
+    [ObservableProperty] private string _status = "先选择语言并生成清理计划；原位写入已禁用（B01），当前只提供只读预览。";
     [ObservableProperty] private string _planSummary = string.Empty;
     [ObservableProperty] private bool _isBusy;
     [ObservableProperty] private bool _waitingForApplyConfirm;
@@ -105,7 +105,7 @@ public partial class TranslationToolsViewModel : ViewModelBase
             PlanSummary =
                 $"{scope} 计划：写入 {outcome.Files.Count} 个文件；" +
                 $"诊断 {outcome.Diagnostics.Count} 条（尾部：{Tail(outcome.Diagnostics)}）。";
-            Status = "计划已生成。确认目标语言目录后点击「写入文件」，需要二次确认。";
+            Status = "计划已生成（只读预览）。原位写入已禁用（B01），请等待隔离生成流程（B11）。";
         }
         catch (Exception ex)
         {
@@ -135,21 +135,9 @@ public partial class TranslationToolsViewModel : ViewModelBase
     [RelayCommand]
     private void RequestApply()
     {
-        if (_plan is not { Success: true })
-        {
-            Status = "请先生成清理计划。";
-            return;
-        }
-
-        if (string.IsNullOrWhiteSpace(TargetLanguagePath) || !Directory.Exists(TargetLanguagePath))
-        {
-            Status = "请先选择存在的目标语言目录。";
-            return;
-        }
-
-        WaitingForApplyConfirm = true;
-        Status =
-            $"即将删除 {TargetLanguagePath} 下的 DefInjected/Keyed 并重建 {_plan.Files.Count} 个文件。再次点击「确认写入」才会执行。";
+        // B01 安全封口：旧 Apply 会递归删除语言目录，已不再可达；这里显式拒绝，不进入待确认态。
+        WaitingForApplyConfirm = false;
+        Status = "原位写入已禁用（B01）：必须等到 B11 的已验证计划与隔离发布流程，当前仅可查看只读计划。";
     }
 
     [RelayCommand]
@@ -162,30 +150,9 @@ public partial class TranslationToolsViewModel : ViewModelBase
     [RelayCommand]
     private async Task ConfirmApplyAsync()
     {
-        if (_plan is not { Success: true } plan || IsBusy) return;
-        if (string.IsNullOrWhiteSpace(TargetLanguagePath) || !Directory.Exists(TargetLanguagePath))
-        {
-            Status = "目标语言目录不存在，已取消写入。";
-            WaitingForApplyConfirm = false;
-            return;
-        }
-
-        IsBusy = true;
-        try
-        {
-            var root = TargetLanguagePath;
-            var written = await Task.Run(() => TranslationCleanupService.Apply(plan, root));
-            Status = $"已写入 {written.Count} 个文件到 {root}。";
-            WaitingForApplyConfirm = false;
-        }
-        catch (Exception ex)
-        {
-            Status = $"写入失败：{ex.Message}";
-        }
-        finally
-        {
-            IsBusy = false;
-        }
+        WaitingForApplyConfirm = false;
+        Status = "原位写入已禁用（B01）：旧清理入口会递归删除语言目录。请等待 B11 的隔离另存与独立回读。";
+        await Task.CompletedTask;
     }
 
     [RelayCommand]

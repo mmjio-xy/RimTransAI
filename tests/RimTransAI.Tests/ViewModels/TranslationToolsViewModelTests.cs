@@ -60,7 +60,7 @@ public class TranslationToolsViewModelTests
     }
 
     [Fact]
-    public async Task ConfirmApply_WritesFiles_AfterExplicitConfirmation()
+    public async Task InPlaceApply_IsDisabled_AfterB01()
     {
         var config = CreateConfig();
         if (config is null)
@@ -78,16 +78,17 @@ public class TranslationToolsViewModelTests
         {
             vm.TargetLanguagePath = targetRoot;
 
-            // 未确认前不写盘
+            // B01 安全封口：请求与确认都不再进入待确认态，也不写盘。
             vm.RequestApplyCommand.Execute(null);
-            Assert.True(vm.WaitingForApplyConfirm);
+            Assert.False(vm.WaitingForApplyConfirm);
+            Assert.Contains("已禁用", vm.Status);
             Assert.Empty(Directory.EnumerateFileSystemEntries(targetRoot));
 
             await vm.ConfirmApplyCommand.ExecuteAsync(null);
 
             Assert.False(vm.WaitingForApplyConfirm);
-            Assert.Contains("已写入", vm.Status);
-            Assert.NotEmpty(Directory.EnumerateFiles(targetRoot, "*.xml", SearchOption.AllDirectories));
+            Assert.Contains("已禁用", vm.Status);
+            Assert.Empty(Directory.EnumerateFileSystemEntries(targetRoot));
         }
         finally
         {

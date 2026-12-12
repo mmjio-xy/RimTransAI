@@ -1028,6 +1028,11 @@ public partial class MainWindowViewModel : ViewModelBase
                     generationResult.FailedNodeCount);
             }
         }
+        catch (NotSupportedException ex)
+        {
+            LogOutput = $"原位写入已被安全封口阻止：{ex.Message}";
+            _logger.LogUserWarning("原位生成写入已被 B01 安全封口阻止：{ErrorMessage}", ex.Message);
+        }
         catch (Exception ex)
         {
             LogOutput = $"保存失败: {ex.Message}";

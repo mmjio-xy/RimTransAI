@@ -21,7 +21,7 @@
             <TextBlock Text="翻译工具"
                        Classes="H4"
                        Theme="{DynamicResource TitleTextBlock}"/>
-            <TextBlock Text="清理语言文件（删除重建）与旧工作簿迁移预览。清理写入前必须确认目标目录。"
+            <TextBlock Text="清理语言文件（只读预览）与旧工作簿迁移预览。原位写入已禁用（B01），等待隔离生成流程。"
                        Foreground="{DynamicResource SemiColorText3}"/>
         </StackPanel>
 
@@ -49,22 +49,10 @@
                                     Command="{Binding PlanKeyedCommand}"
                                     IsEnabled="{Binding !IsBusy}"
                                     Theme="{DynamicResource SolidButton}"/>
-                            <Button Content="写入文件"
-                                    Command="{Binding RequestApplyCommand}"
-                                    IsVisible="{Binding !WaitingForApplyConfirm}"
-                                    IsEnabled="{Binding HasPlan}"
-                                    Theme="{DynamicResource SolidButton}"
-                                    Classes="Warning"/>
-                            <Button Content="确认写入"
-                                    Command="{Binding ConfirmApplyCommand}"
-                                    IsVisible="{Binding WaitingForApplyConfirm}"
-                                    IsEnabled="{Binding !IsBusy}"
-                                    Theme="{DynamicResource SolidButton}"
-                                    Classes="Danger"/>
-                            <Button Content="取消写入"
-                                    Command="{Binding CancelApplyCommand}"
-                                    IsVisible="{Binding WaitingForApplyConfirm}"
-                                    Theme="{DynamicResource TertiaryButton}"/>
+                            <Button Content="原位写入（已禁用）"
+                                    IsEnabled="False"
+                                    ToolTip.Tip="B01 安全封口：旧清理入口会递归删除语言目录，已移除；请等待 B11 隔离生成与独立回读。"
+                                    Theme="{DynamicResource SolidButton}"/>
                         </StackPanel>
                     </StackPanel>
 

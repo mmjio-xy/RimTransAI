@@ -1,22 +1,23 @@
+using System;
+using System.IO;
+using System.Linq;
 using FluentAssertions;
 using RimTransAI.Models;
 using RimTransAI.Services;
-using System.Xml.Linq;
 using Xunit;
 
 namespace RimTransAI.Tests.Services;
 
+/// <summary>
+/// B01 安全封口：旧 <see cref="FileGeneratorService"/> 原位写入入口必须一律拒绝且零写入。
+/// 隔离生成 + 独立回读的写能力由 B11 以新接口恢复，旧签名只保留编译兼容。
+/// </summary>
 public class FileGeneratorServiceTests : IDisposable
 {
-    private readonly string _tempDir;
-    private readonly FileGeneratorService _service;
+    private readonly string _tempDir = Path.Combine(Path.GetTempPath(), $"RimTransAI_Test_{Guid.NewGuid():N}");
+    private readonly FileGeneratorService _service = new();
 
-    public FileGeneratorServiceTests()
-    {
-        _tempDir = Path.Combine(Path.GetTempPath(), $"RimTransAI_Test_{Guid.NewGuid():N}");
-        Directory.CreateDirectory(_tempDir);
-        _service = new FileGeneratorService();
-    }
+    public FileGeneratorServiceTests() => Directory.CreateDirectory(_tempDir);
 
     public void Dispose()
     {
@@ -26,393 +27,63 @@ public class FileGeneratorServiceTests : IDisposable
         }
     }
 
-    [Fact]
-    public void GenerateFiles_WithEmptyItems_ReturnsZero()
+    private static TranslationItem CreateTranslatedItem() => new()
     {
-        // Arrange
-        var items = new List<TranslationItem>();
+        Key = "ThingDef.Gun.label",
+        OriginalText = "gun",
+        TranslatedText = "枪",
+        DefType = "ThingDef",
+        FilePath = "1.7/Defs/Weapons/Guns.xml",
+    };
 
-        // Act
-        var result = _service.GenerateFiles(_tempDir, "ChineseSimplified", items);
+    [Fact]
+    public void GenerateFilesDetailed_IsDisabled_AndWritesNothing()
+    {
+        var item = CreateTranslatedItem();
 
-        // Assert
-        result.Should().Be(0);
+        Action act = () => _service.GenerateFilesDetailed(_tempDir, "ChineseSimplified", [item]);
+
+        act.Should().Throw<NotSupportedException>();
+        Directory.EnumerateFileSystemEntries(_tempDir).Should().BeEmpty();
     }
 
     [Fact]
-    public void GenerateFiles_WithNoTranslatedItems_ReturnsZero()
+    public void GenerateFiles_IsDisabled_Too()
     {
-        // Arrange
-        var items = new List<TranslationItem>
-        {
-            new() { Key = "Test.label", Status = "等待中", TranslatedText = "" }
-        };
+        Action act = () => _ = _service.GenerateFiles(_tempDir, "ChineseSimplified", []);
 
-        // Act
-        var result = _service.GenerateFiles(_tempDir, "ChineseSimplified", items);
-
-        // Assert
-        result.Should().Be(0);
+        act.Should().Throw<NotSupportedException>();
+        Directory.EnumerateFileSystemEntries(_tempDir).Should().BeEmpty();
     }
 
     [Fact]
-    public void GenerateFiles_BackstoryItems_WritesLegacyBackstoriesFile()
+    public void ExcludedOrInvalid_NeverDeletesOriginal()
     {
-        // Arrange
-        var items = new List<TranslationItem>
-        {
-            new()
-            {
-                DefType = "BackstoryDef",
-                Version = "1.5",
-                FilePath = Path.Combine(_tempDir, "1.5", "Languages", "English", "Backstories", "Backstories.xml"),
-                Key = "Drone42.title",
-                OriginalText = "Drone",
-                TranslatedText = "无人机",
-                Status = "已翻译"
-            },
-            new()
-            {
-                DefType = "BackstoryDef",
-                Version = "1.5",
-                FilePath = Path.Combine(_tempDir, "1.5", "Languages", "English", "Backstories", "Backstories.xml"),
-                Key = "Drone42.description",
-                OriginalText = "(none)",
-                TranslatedText = "（无）",
-                Status = "已翻译"
-            }
-        };
+        var existing = Path.Combine(
+            _tempDir, "Languages", "ChineseSimplified", "DefInjected", "ThingDef", "ThingDef.xml");
+        Directory.CreateDirectory(Path.GetDirectoryName(existing)!);
+        File.WriteAllText(existing, "<LanguageData><Gun.label>枪</Gun.label></LanguageData>");
+        var before = File.ReadAllBytes(existing);
 
-        // Act
-        var result = _service.GenerateFiles(_tempDir, "ChineseSimplified", items);
+        var item = CreateTranslatedItem();
+        item.IsExcluded = true;
 
-        // Assert
-        result.Should().Be(1);
+        Action act = () => _service.GenerateFilesDetailed(_tempDir, "ChineseSimplified", [item]);
 
-        var outputPath = Path.Combine(_tempDir, "1.5", "Languages", "ChineseSimplified", "Backstories", "Backstories.xml");
-        File.Exists(outputPath).Should().BeTrue();
-
-        var doc = XDocument.Load(outputPath);
-        doc.Root!.Name.LocalName.Should().Be("BackstoryTranslations");
-        var entry = doc.Root.Elements().FirstOrDefault(x => x.Name.LocalName == "Drone42");
-        entry.Should().NotBeNull();
-        entry!.Element("title")!.Value.Should().Be("无人机");
-        entry.Element("desc")!.Value.Should().Be("（无）");
+        act.Should().Throw<NotSupportedException>();
+        File.Exists(existing).Should().BeTrue();
+        File.ReadAllBytes(existing).Should().Equal(before);
     }
 
     [Fact]
-    public void GenerateFiles_CodeLinkedSource_SavesIntoKeyedFolder()
+    public void UntranslatedLegacyCall_NeverReportsSuccess()
     {
-        // Arrange
-        var items = new List<TranslationItem>
-        {
-            new()
-            {
-                DefType = "Keyed",
-                Version = "1.5",
-                FilePath = Path.Combine(_tempDir, "1.5", "Languages", "English", "CodeLinked", "All.xml"),
-                Key = "Greeting",
-                OriginalText = "Hello",
-                TranslatedText = "你好",
-                Status = "已翻译"
-            }
-        };
+        var item = CreateTranslatedItem();
+        item.TranslatedText = string.Empty;
 
-        // Act
-        var result = _service.GenerateFiles(_tempDir, "ChineseSimplified", items);
+        Action act = () => _service.GenerateFilesDetailed(_tempDir, "ChineseSimplified", [item]);
 
-        // Assert
-        result.Should().Be(1);
-        var outputPath = Path.Combine(_tempDir, "1.5", "Languages", "ChineseSimplified", "Keyed", "All.xml");
-        File.Exists(outputPath).Should().BeTrue();
-    }
-
-    [Fact]
-    public void GenerateFiles_DefInjectedSource_PreservesRelativeSubPath()
-    {
-        // Arrange
-        var items = new List<TranslationItem>
-        {
-            new()
-            {
-                DefType = "ThingDef",
-                Version = "1.5",
-                FilePath = Path.Combine(_tempDir, "1.5", "Languages", "English", "DefInjected", "ThingDef", "SubDir", "Buildings.xml"),
-                Key = "A.label",
-                OriginalText = "A",
-                TranslatedText = "甲",
-                Status = "已翻译"
-            }
-        };
-
-        // Act
-        var result = _service.GenerateFiles(_tempDir, "ChineseSimplified", items);
-
-        // Assert
-        result.Should().Be(1);
-        var outputPath = Path.Combine(_tempDir, "1.5", "Languages", "ChineseSimplified", "DefInjected", "ThingDef", "SubDir", "Buildings.xml");
-        File.Exists(outputPath).Should().BeTrue();
-    }
-
-    [Fact]
-    public void GenerateFilesDetailed_WhenNodeCannotBeCreated_ReportsPartialSuccess()
-    {
-        var items = new List<TranslationItem>
-        {
-            new()
-            {
-                DefType = "Keyed",
-                Version = "1.5",
-                FilePath = Path.Combine(_tempDir, "1.5", "Languages", "English", "Keyed", "All.xml"),
-                Key = "invalid key with spaces",
-                OriginalText = "Hello",
-                TranslatedText = "你好",
-                Status = "已翻译"
-            }
-        };
-
-        var result = _service.GenerateFilesDetailed(_tempDir, "ChineseSimplified", items);
-
-        result.SuccessfulFileCount.Should().Be(1);
-        result.FailedFileCount.Should().Be(0);
-        result.FailedNodeCount.Should().Be(1);
-        result.IsCompleteSuccess.Should().BeFalse();
-    }
-
-    [Fact]
-    public void GenerateFilesDetailed_WhenBackstoryFieldIsUnsupported_ReportsPartialSuccess()
-    {
-        var items = new List<TranslationItem>
-        {
-            new()
-            {
-                DefType = "BackstoryDef",
-                Version = "1.5",
-                FilePath = Path.Combine(_tempDir, "1.5", "Languages", "English", "Backstories", "Backstories.xml"),
-                Key = "Drone42.unsupported",
-                OriginalText = "Hello",
-                TranslatedText = "你好",
-                Status = "已翻译"
-            }
-        };
-
-        var result = _service.GenerateFilesDetailed(_tempDir, "ChineseSimplified", items);
-
-        result.SuccessfulFileCount.Should().Be(1);
-        result.FailedNodeCount.Should().Be(1);
-        result.IsCompleteSuccess.Should().BeFalse();
-    }
-
-    [Fact]
-    public void GenerateFilesDetailed_WithMultipleVersions_ReportsSuccessfulVersions()
-    {
-        var items = new[]
-        {
-            new TranslationItem
-            {
-                DefType = "Keyed",
-                Version = "1.5",
-                FilePath = Path.Combine(_tempDir, "1.5", "Languages", "English", "Keyed", "One.xml"),
-                Key = "One",
-                OriginalText = "One",
-                TranslatedText = "一",
-                Status = "已翻译"
-            },
-            new TranslationItem
-            {
-                DefType = "Keyed",
-                Version = "1.6",
-                FilePath = Path.Combine(_tempDir, "1.6", "Languages", "English", "Keyed", "Two.xml"),
-                Key = "Two",
-                OriginalText = "Two",
-                TranslatedText = "二",
-                Status = "已翻译"
-            }
-        };
-
-        var result = _service.GenerateFilesDetailed(_tempDir, "ChineseSimplified", items);
-
-        result.SuccessfulFileCount.Should().Be(2);
-        result.SuccessfulVersions.Should().Equal("1.5", "1.6");
-    }
-
-    [Fact]
-    public void GenerateFilesDetailed_WhenFieldIsExcluded_RemovesItFromGeneratedXml()
-    {
-        var outputPath = Path.Combine(
-            _tempDir,
-            "1.5",
-            "Languages",
-            "ChineseSimplified",
-            "Keyed",
-            "All.xml");
-        var items = new[]
-        {
-            new TranslationItem
-            {
-                DefType = "Keyed",
-                Version = "1.5",
-                FilePath = Path.Combine(_tempDir, "1.5", "Languages", "English", "Keyed", "All.xml"),
-                Key = "Keep",
-                OriginalText = "Keep",
-                TranslatedText = "保留",
-                Status = "已翻译"
-            },
-            new TranslationItem
-            {
-                DefType = "Keyed",
-                Version = "1.5",
-                FilePath = Path.Combine(_tempDir, "1.5", "Languages", "English", "Keyed", "All.xml"),
-                Key = "Remove",
-                OriginalText = "Remove",
-                TranslatedText = "删除",
-                Status = "已翻译",
-                IsExcluded = true
-            }
-        };
-
-        _service.GenerateFilesDetailed(_tempDir, "ChineseSimplified", items);
-
-        var document = XDocument.Load(outputPath);
-        document.Root!.Element("Keep")!.Value.Should().Be("保留");
-        document.Root.Element("Remove").Should().BeNull();
-    }
-
-    [Fact]
-    public void GenerateFilesDetailed_WhenEveryFieldInOutputIsExcluded_DeletesOldFile()
-    {
-        var outputPath = Path.Combine(
-            _tempDir,
-            "1.5",
-            "Languages",
-            "ChineseSimplified",
-            "Keyed",
-            "All.xml");
-        Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
-        File.WriteAllText(outputPath, "<LanguageData><Old>旧内容</Old></LanguageData>");
-        var item = new TranslationItem
-        {
-            DefType = "Keyed",
-            Version = "1.5",
-            FilePath = Path.Combine(_tempDir, "1.5", "Languages", "English", "Keyed", "All.xml"),
-            Key = "Old",
-            OriginalText = "Old",
-            TranslatedText = "旧内容",
-            Status = "已翻译",
-            IsExcluded = true
-        };
-
-        var result = _service.GenerateFilesDetailed(_tempDir, "ChineseSimplified", [item]);
-
-        File.Exists(outputPath).Should().BeFalse();
-        result.DeletedFileCount.Should().Be(1);
-        result.SuccessfulVersions.Should().ContainSingle().Which.Should().Be("1.5");
-    }
-
-    [Fact]
-    public void GenerateFiles_StringsItems_WritesTxtFileWithLinesInOrder()
-    {
-        // Arrange（故意乱序，验证按行号排序写回）
-        var sourcePath = Path.Combine(_tempDir, "1.5", "Languages", "English", "Strings", "Names", "Animal_Male.txt");
-        var items = new List<TranslationItem>
-        {
-            new()
-            {
-                DefType = "Strings",
-                Version = "1.5",
-                FilePath = sourcePath,
-                Key = "Names/Animal_Male.2",
-                OriginalText = "Fox",
-                TranslatedText = "狐",
-                Status = "已翻译"
-            },
-            new()
-            {
-                DefType = "Strings",
-                Version = "1.5",
-                FilePath = sourcePath,
-                Key = "Names/Animal_Male.0",
-                OriginalText = "Bear",
-                TranslatedText = "熊",
-                Status = "已翻译"
-            },
-            new()
-            {
-                DefType = "Strings",
-                Version = "1.5",
-                FilePath = sourcePath,
-                Key = "Names/Animal_Male.1",
-                OriginalText = "Wolf",
-                TranslatedText = "狼",
-                Status = "已翻译"
-            }
-        };
-
-        // Act
-        var result = _service.GenerateFiles(_tempDir, "ChineseSimplified", items);
-
-        // Assert
-        result.Should().Be(1);
-        var outputPath = Path.Combine(_tempDir, "1.5", "Languages", "ChineseSimplified", "Strings", "Names", "Animal_Male.txt");
-        File.Exists(outputPath).Should().BeTrue();
-
-        var lines = File.ReadAllLines(outputPath);
-        lines.Should().Equal("熊", "狼", "狐");
-    }
-
-    [Fact]
-    public void GenerateFilesDetailed_WhenLanguageArchiveShadowsTarget_ReportsShadowedArchive()
-    {
-        var contentRoot = Path.Combine(_tempDir, "1.7");
-        var languagesRoot = Path.Combine(contentRoot, "Languages");
-        Directory.CreateDirectory(languagesRoot);
-        var archive = Path.Combine(languagesRoot, "ChineseSimplified.tar");
-        File.WriteAllBytes(archive, [0x00]);
-
-        var items = new List<TranslationItem>
-        {
-            new()
-            {
-                DefType = "Keyed",
-                Version = "1.7",
-                FilePath = Path.Combine(contentRoot, "Languages", "English", "Keyed", "All.xml"),
-                Key = "Greeting",
-                OriginalText = "Hello",
-                TranslatedText = "你好",
-                Status = "已翻译"
-            }
-        };
-
-        var result = _service.GenerateFilesDetailed(_tempDir, "ChineseSimplified", items);
-
-        // 散文件照常写入（不丢用户工作），但必须报告被 tar 遮蔽且不算完全成功。
-        result.SuccessfulFileCount.Should().Be(1);
-        result.ShadowedArchives.Should().ContainSingle().Which.Should().Be(archive);
-        result.IsCompleteSuccess.Should().BeFalse();
-        File.Exists(Path.Combine(contentRoot, "Languages", "ChineseSimplified", "Keyed", "All.xml")).Should().BeTrue();
-    }
-
-    [Fact]
-    public void GenerateFilesDetailed_WithoutLanguageArchive_ReportsNoShadowedArchive()
-    {
-        var contentRoot = Path.Combine(_tempDir, "1.7");
-        var items = new List<TranslationItem>
-        {
-            new()
-            {
-                DefType = "Keyed",
-                Version = "1.7",
-                FilePath = Path.Combine(contentRoot, "Languages", "English", "Keyed", "All.xml"),
-                Key = "Greeting",
-                OriginalText = "Hello",
-                TranslatedText = "你好",
-                Status = "已翻译"
-            }
-        };
-
-        var result = _service.GenerateFilesDetailed(_tempDir, "ChineseSimplified", items);
-
-        result.ShadowedArchives.Should().BeEmpty();
-        result.IsCompleteSuccess.Should().BeTrue();
+        act.Should().Throw<NotSupportedException>();
+        Directory.EnumerateFileSystemEntries(_tempDir).Should().BeEmpty();
     }
 }
