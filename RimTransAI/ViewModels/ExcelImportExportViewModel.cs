@@ -40,7 +40,6 @@ public partial class ExcelImportExportViewModel : ViewModelBase
             [],
             [],
             "翻译表格",
-            "全部",
             NullLogger<ExcelImportExportViewModel>.Instance)
     {
     }
@@ -50,15 +49,14 @@ public partial class ExcelImportExportViewModel : ViewModelBase
         IReadOnlyList<TranslationItem> exportItems,
         IReadOnlyList<TranslationItem> constraintItems,
         string modName,
-        string versionFilter,
         ILogger<ExcelImportExportViewModel>? logger = null)
     {
         _excelService = excelService;
         _exportItems = exportItems;
         _constraintItems = constraintItems;
         _logger = logger ?? NullLogger<ExcelImportExportViewModel>.Instance;
-        ScopeDescription = $"当前表格：{modName} / 版本过滤：{versionFilter} / {_exportItems.Count} 行";
-        _suggestedFileName = BuildSuggestedFileName(modName, versionFilter);
+        ScopeDescription = $"当前表格：{modName} / {_exportItems.Count} 行";
+        _suggestedFileName = BuildSuggestedFileName(modName);
     }
 
     public Window? CurrentWindow { get; set; }
@@ -175,13 +173,11 @@ public partial class ExcelImportExportViewModel : ViewModelBase
         CurrentWindow?.Close(false);
     }
 
-    private static string BuildSuggestedFileName(string modName, string versionFilter)
+    private static string BuildSuggestedFileName(string modName)
     {
         var invalidChars = Path.GetInvalidFileNameChars();
         var safeModName = new string(modName.Select(character =>
             invalidChars.Contains(character) ? '_' : character).ToArray());
-        var safeVersion = new string(versionFilter.Select(character =>
-            invalidChars.Contains(character) ? '_' : character).ToArray());
-        return $"{safeModName}_{safeVersion}_翻译.xlsx";
+        return $"{safeModName}_翻译.xlsx";
     }
 }

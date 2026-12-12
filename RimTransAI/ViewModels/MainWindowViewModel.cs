@@ -46,7 +46,6 @@ public partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty] private bool _isTranslating;
     [ObservableProperty] private string _logOutput = InitialLogMessage;
     [ObservableProperty] private string _latestLogLine = InitialLogMessage;
-    [ObservableProperty] private string _selectedVersion = "全部";
     [ObservableProperty] private ModInfoViewModel? _modInfoViewModel;
     [ObservableProperty] private WorkspaceModItem? _selectedMod;
     [ObservableProperty] private string _modSearchText = string.Empty;
@@ -59,7 +58,6 @@ public partial class MainWindowViewModel : ViewModelBase
     partial void OnShowOnlyMarkedChanged(bool value) => ApplyFilter();
 
     public ObservableCollection<TranslationItem> TranslationItems { get; } = new();
-    public ObservableCollection<string> AvailableVersions { get; } = new();
     public ObservableCollection<WorkspaceModItem> WorkspaceMods { get; } = new();
     public ReadOnlyObservableCollection<OperationLogEntry> OperationLogs => _operationLogBuffer.Entries;
     public string AppDisplayTitle { get; } = BuildAppDisplayTitle();
@@ -131,20 +129,12 @@ public partial class MainWindowViewModel : ViewModelBase
     {
         _operationLogBuffer.EntryAdded += OnOperationLogEntryAdded;
         _logger.LogUserInformation(InitialLogMessage);
-        AvailableVersions.Clear();
-        AvailableVersions.Add("全部");
-        SelectedVersion = "全部";
         ModSearchModeIndex = 0;
     }
 
     private void OnOperationLogEntryAdded(object? sender, OperationLogEntry entry)
     {
         LatestLogLine = entry.Message;
-    }
-
-    partial void OnSelectedVersionChanged(string value)
-    {
-        ApplyFilter();
     }
 
     partial void OnModSearchTextChanged(string value)
@@ -235,13 +225,12 @@ public partial class MainWindowViewModel : ViewModelBase
         if (owner == null)
             return;
 
-        var scopeItems = GetCurrentVersionScopeItems().ToList();
+        var scopeItems = _allItems.Where(item => !item.IsExcluded).ToList();
         var viewModel = new ExcelImportExportViewModel(
             _translationExcelService,
             TranslationItems.ToList(),
             scopeItems,
             SelectedMod.Name,
-            SelectedVersion,
             _loggerFactory.CreateLogger<ExcelImportExportViewModel>());
         var window = new ExcelImportExportWindow
         {
@@ -491,12 +480,6 @@ public partial class MainWindowViewModel : ViewModelBase
     {
         _allItems = items.ToList();
 
-        UpdateVersionList();
-        if (!AvailableVersions.Contains(SelectedVersion))
-        {
-            SelectedVersion = "全部";
-        }
-
         ApplyFilter();
         IsTranslationTableReadOnly = !editable;
         IsCurrentModLoaded = editable;
@@ -511,28 +494,9 @@ public partial class MainWindowViewModel : ViewModelBase
     {
         _allItems.Clear();
         TranslationItems.Clear();
-        AvailableVersions.Clear();
-        AvailableVersions.Add("全部");
-        SelectedVersion = "全部";
         IsTranslationTableReadOnly = true;
         IsCurrentModLoaded = false;
         CurrentDataState = message;
-    }
-
-    private void UpdateVersionList()
-    {
-        AvailableVersions.Clear();
-        AvailableVersions.Add("全部");
-
-        var versions = _allItems
-            .Select(x => string.IsNullOrEmpty(x.Version) ? "通用" : x.Version)
-            .Distinct()
-            .OrderBy(x => x);
-
-        foreach (var version in versions)
-        {
-            AvailableVersions.Add(version);
-        }
     }
 
     private void ApplyFilter()
@@ -540,7 +504,7 @@ public partial class MainWindowViewModel : ViewModelBase
         TranslationItems.Clear();
         if (_allItems.Count == 0) return;
 
-        var filtered = GetCurrentVersionScopeItems()
+        var filtered = _allItems
             .Where(item => !item.IsExcluded)
             .Where(item => !ShowOnlyMarked || item.Markers.Count > 0);
 
@@ -552,19 +516,8 @@ public partial class MainWindowViewModel : ViewModelBase
         if (SelectedMod != null)
         {
             var activeItemCount = _allItems.Count(item => !item.IsExcluded);
-            LogOutput = $"{SelectedMod.Name}: 显示 {TranslationItems.Count}/{activeItemCount} 条 (版本: {SelectedVersion})";
+            LogOutput = $"{SelectedMod.Name}: 显示 {TranslationItems.Count}/{activeItemCount} 条";
         }
-    }
-
-    private IEnumerable<TranslationItem> GetCurrentVersionScopeItems()
-    {
-        if (string.IsNullOrEmpty(SelectedVersion) || SelectedVersion == "全部")
-        {
-            return _allItems;
-        }
-
-        var targetVersion = SelectedVersion == "通用" ? "" : SelectedVersion;
-        return _allItems.Where(item => item.Version == targetVersion);
     }
 
     [RelayCommand]

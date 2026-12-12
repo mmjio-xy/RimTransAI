@@ -200,11 +200,6 @@
                                 <TextBlock Text="{Binding LoadOrRefreshTranslationText}"/>
                             </StackPanel>
                         </Button>
-                        <TextBlock Text="版本过滤" VerticalAlignment="Center"/>
-                        <ComboBox Width="180"
-                                  ItemsSource="{Binding AvailableVersions}"
-                                  SelectedItem="{Binding SelectedVersion}"
-                                  PlaceholderText="全部" />
                         <Button Content="导入/导出Excel"
                                 Command="{Binding OpenExcelImportExportCommand}"
                                 Theme="{DynamicResource SolidButton}" />
@@ -223,7 +218,7 @@
                               BorderBrush="{DynamicResource SemiColorBorder}"
                               Background="{DynamicResource SemiColorBackground0}">
                         <DataGrid.Columns>
-                            <DataGridTextColumn Header="版本" Binding="{Binding VersionDisplay}" Width="90" IsReadOnly="True" />
+                            <DataGridTextColumn Header="来源层" Binding="{Binding VersionDisplay}" Width="90" IsReadOnly="True" />
                             <DataGridTextColumn Header="Key" Binding="{Binding Key}" Width="220" IsReadOnly="True" />
                             <DataGridTextColumn Header="原文" Binding="{Binding OriginalText}" Width="3*" IsReadOnly="True" />
                             <DataGridTemplateColumn Header="译文" Width="3*">
