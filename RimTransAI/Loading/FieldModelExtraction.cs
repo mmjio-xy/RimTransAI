@@ -274,22 +274,31 @@ public static class FieldModelDefInjectedExtractor
         ArgumentNullException.ThrowIfNull(collected);
         var root = collected.Document.Root;
         if (root is null) yield break;
-        var extractor = new FieldPathExtractor(metadata);
         foreach (var def in root.Elements())
         {
             var defType = def.Name.LocalName;
             if (string.Equals(defType, "Defs", StringComparison.Ordinal)) continue;
             var defName = (string?)def.Element("defName") ?? (string?)def.Attribute("Name");
             if (string.IsNullOrWhiteSpace(defName)) continue;
-            foreach (var field in extractor.Extract(defType, def))
-            {
-                yield return new TranslationCandidate(
-                    $"{defType}.{field.Key}",
-                    field.Text,
-                    defName!,
-                    new SourceLocation(collected.Source.PackageId, collected.Source.RelativePath),
-                    collected.Marks);
-            }
+            foreach (var candidate in ExtractElement(defType, def, defName!, collected.Source, collected.Marks, metadata))
+                yield return candidate;
+        }
+    }
+
+    /// <summary>对单个（继承合并后的）def 元素按 C# 字段模型生成候选。</summary>
+    public static IEnumerable<TranslationCandidate> ExtractElement(
+        string defType, XElement def, string defName, XmlSource source, IReadOnlyList<OverReport> marks,
+        ITypeMetadataProvider metadata)
+    {
+        var extractor = new FieldPathExtractor(metadata);
+        foreach (var field in extractor.Extract(defType, def))
+        {
+            yield return new TranslationCandidate(
+                $"{defType}.{field.Key}",
+                field.Text,
+                defName,
+                new SourceLocation(source.PackageId, source.RelativePath),
+                marks);
         }
     }
 }

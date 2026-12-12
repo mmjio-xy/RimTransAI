@@ -43,7 +43,8 @@ public static class StaticLoader
         var (mods, active, _) = ResolveActiveMods(root, options, diagnostics);
 
         var folders = new List<PlannedFolder>();
-        var candidates = new Dictionary<string, TranslationCandidate>(StringComparer.Ordinal);
+        var inputs = new List<InheritanceInput>();
+        var modOrder = 0;
         foreach (var mod in mods)
         {
             foreach (var folder in ResolveFolders(mod, version, active, diagnostics))
@@ -52,17 +53,31 @@ public static class StaticLoader
                 using var fs = new DiskFileSystem(folder.FullPath);
                 var prefix = folder.RelativePath == "." ? string.Empty : folder.RelativePath;
                 foreach (var collected in new XmlCollector().CollectFromFileSystem(fs, mod.PackageId, prefix))
-                foreach (var candidate in (options.Metadata is null
-                             ? DefInjectedExtractor.Extract(collected)
-                             : FieldModelDefInjectedExtractor.Extract(collected, options.Metadata)))
+                    inputs.Add(new InheritanceInput(collected, modOrder));
+            }
+            modOrder++;
+        }
+
+        // §2.5：先做 ParentName 继承合并，再按合并后的 def 形状提取键。
+        var inherited = DefInheritance.Apply(inputs, diagnostics);
+        var candidates = new Dictionary<string, TranslationCandidate>(StringComparer.Ordinal);
+        foreach (var def in inherited)
+        {
+            var defType = def.Element.Name.LocalName;
+            if (string.Equals(defType, "Defs", StringComparison.Ordinal)) continue;
+            var defName = (string?)def.Element.Element("defName");
+            if (string.IsNullOrWhiteSpace(defName)) continue; // 无 defName 的 Name 节点是继承模板，不是可翻译 def
+            var source = new SourceLocation(def.Source.PackageId, def.Source.RelativePath);
+            foreach (var candidate in (options.Metadata is null
+                         ? DefInjectedExtractor.ExtractElement(defType, def.Element, defName!, def.Source, def.Marks)
+                         : FieldModelDefInjectedExtractor.ExtractElement(defType, def.Element, defName!, def.Source, def.Marks, options.Metadata)))
+            {
+                if (candidates.TryGetValue(candidate.Key, out var existing) &&
+                    !string.Equals(existing.Text, candidate.Text, StringComparison.Ordinal))
                 {
-                    if (candidates.TryGetValue(candidate.Key, out var existing) &&
-                        !string.Equals(existing.Text, candidate.Text, StringComparison.Ordinal))
-                    {
-                        diagnostics.Add($"键冲突 {candidate.Key}: `{existing.Source.RelativePath}`({existing.Text}) 被 `{candidate.Source.RelativePath}`({candidate.Text}) 覆盖（后载入 Mod 胜出）。");
-                    }
-                    candidates[candidate.Key] = candidate;
+                    diagnostics.Add($"键冲突 {candidate.Key}: `{existing.Source.RelativePath}`({existing.Text}) 被 `{candidate.Source.RelativePath}`({candidate.Text}) 覆盖（后载入 Mod 胜出）。");
                 }
+                candidates[candidate.Key] = candidate;
             }
         }
 
@@ -258,17 +273,25 @@ public static class DefInjectedExtractor
             if (string.Equals(defType, "Defs", StringComparison.Ordinal)) continue;
             var defName = (string?)def.Element("defName") ?? (string?)def.Attribute("Name");
             if (string.IsNullOrWhiteSpace(defName)) continue;
-            foreach (var leaf in Leaves(def, def))
-            {
-                var text = (leaf.Value ?? string.Empty).Trim();
-                if (text.Length is 0 or > 400 || !text.Any(char.IsLetter)) continue;
-                yield return new TranslationCandidate(
-                    AstPath.Build(defType, defName, def, leaf),
-                    text,
-                    defName,
-                    new SourceLocation(collected.Source.PackageId, collected.Source.RelativePath),
-                    collected.Marks);
-            }
+            foreach (var candidate in ExtractElement(defType, def, defName!, collected.Source, collected.Marks))
+                yield return candidate;
+        }
+    }
+
+    /// <summary>对单个（继承合并后的）def 元素生成 AST 路径候选。</summary>
+    public static IEnumerable<TranslationCandidate> ExtractElement(
+        string defType, XElement def, string defName, XmlSource source, IReadOnlyList<OverReport> marks)
+    {
+        foreach (var leaf in Leaves(def, def))
+        {
+            var text = (leaf.Value ?? string.Empty).Trim();
+            if (text.Length is 0 or > 400 || !text.Any(char.IsLetter)) continue;
+            yield return new TranslationCandidate(
+                AstPath.Build(defType, defName, def, leaf),
+                text,
+                defName,
+                new SourceLocation(source.PackageId, source.RelativePath),
+                marks);
         }
     }
 

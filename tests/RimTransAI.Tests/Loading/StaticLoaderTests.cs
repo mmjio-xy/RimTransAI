@@ -149,6 +149,34 @@ public sealed class StaticLoaderTests
         Assert.Contains(result.Candidates, c => c.Key == "ThingDef.B.label");
     }
 
+    [Fact]
+    public void Load_MergesParentNameInheritanceBeforeExtraction()
+    {
+        File.WriteAllText(Path.Combine(_root, "Version.txt"), "1.7.4990 rev1069\n");
+        WriteFile("Data/Core/About/About.xml",
+            "<ModMetaData><packageId>Ludeon.RimWorld</packageId></ModMetaData>");
+        WriteFile("Data/Core/Defs/Things.xml", """
+            <Defs>
+              <ThingDef Name="BaseThing">
+                <label>base</label>
+                <description>base desc</description>
+              </ThingDef>
+              <ThingDef ParentName="BaseThing">
+                <defName>ChildThing</defName>
+                <label>child</label>
+              </ThingDef>
+            </Defs>
+            """);
+        File.WriteAllText(Path.Combine(_root, "ModsConfig.xml"),
+            "<ModsConfigData><activeMods><li>Ludeon.RimWorld</li></activeMods></ModsConfigData>");
+
+        var result = StaticLoader.Load(new StaticLoadOptions(_root));
+
+        Assert.Contains(result.Candidates, c => c.Key == "ThingDef.ChildThing.label" && c.Text == "child");
+        Assert.Contains(result.Candidates, c => c.Key == "ThingDef.ChildThing.description" && c.Text == "base desc");
+        Assert.DoesNotContain(result.Candidates, c => c.Key.StartsWith("ThingDef.BaseThing", StringComparison.Ordinal));
+    }
+
     private void WriteTar(string relative, params (string Name, string Content)[] entries)
     {
         var path = Path.Combine(_root, relative.Replace('/', Path.DirectorySeparatorChar));
