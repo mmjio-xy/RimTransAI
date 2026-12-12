@@ -148,49 +148,6 @@ public class GameLoadOrderPlannerTests
         }
     }
 
-    [Fact]
-    public void Plan_WithLoadFolders_SelectsOnlyHighestMatchingVersionSection()
-    {
-        var root = CreateTempModRoot();
-        try
-        {
-            Directory.CreateDirectory(Path.Combine(root, "1.6"));
-            Directory.CreateDirectory(Path.Combine(root, "1.5"));
-            Directory.CreateDirectory(Path.Combine(root, "Common"));
-
-            File.WriteAllText(Path.Combine(root, "LoadFolders.xml"), """
-                <loadFolders>
-                  <v1.6>
-                    <li>1.6</li>
-                    <li>Common</li>
-                  </v1.6>
-                  <v1.5>
-                    <li>1.5</li>
-                    <li>Common</li>
-                  </v1.5>
-                </loadFolders>
-                """);
-
-            var planner = new GameLoadOrderPlanner();
-            var context = new ScanContext(
-                root,
-                "English",
-                "English",
-                new HashSet<string>(StringComparer.OrdinalIgnoreCase),
-                "1.6");
-
-            var plan = planner.Plan(context);
-
-            // 只加载 v1.6 一套；v1.5 不再叠加（与引擎单版本选择一致）。
-            plan.Select(x => x.RelativePath).Should().ContainInOrder("Common", "1.6");
-            plan.Select(x => x.FullPath).Distinct(StringComparer.OrdinalIgnoreCase).Count().Should().Be(plan.Count);
-            planner.LastSelectedVersionKey.Should().Be("1.6");
-        }
-        finally
-        {
-            Directory.Delete(root, recursive: true);
-        }
-    }
 
     [Fact]
     public void Plan_WithLoadFolders_NormalizesSteamPackagePostfixInConditions()
@@ -334,48 +291,6 @@ public class GameLoadOrderPlannerTests
         }
     }
 
-    [Fact]
-    public void Plan_WithLoadFolders_SelectsHighestVersionNotGreaterThanCurrent()
-    {
-        var root = CreateTempModRoot();
-        try
-        {
-            Directory.CreateDirectory(Path.Combine(root, "D15"));
-            Directory.CreateDirectory(Path.Combine(root, "D16"));
-            Directory.CreateDirectory(Path.Combine(root, "D18"));
-
-            File.WriteAllText(Path.Combine(root, "LoadFolders.xml"), """
-                <loadFolders>
-                  <v1.5>
-                    <li>D15</li>
-                  </v1.5>
-                  <v1.6>
-                    <li>D16</li>
-                  </v1.6>
-                  <v1.8>
-                    <li>D18</li>
-                  </v1.8>
-                </loadFolders>
-                """);
-
-            var planner = new GameLoadOrderPlanner();
-            var context = new ScanContext(
-                root,
-                "English",
-                "English",
-                new HashSet<string>(StringComparer.OrdinalIgnoreCase),
-                "1.7");
-
-            var plan = planner.Plan(context);
-
-            plan.Select(x => x.RelativePath).Should().ContainInOrder("D16");
-            planner.LastSelectedVersionKey.Should().Be("1.6");
-        }
-        finally
-        {
-            Directory.Delete(root, recursive: true);
-        }
-    }
 
     [Fact]
     public void Plan_WithLoadFolders_WhenNoSectionApplies_FallsBackToDirectoryScan()

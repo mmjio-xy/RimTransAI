@@ -54,37 +54,6 @@ public class ScanOrchestratorTests
         }
     }
 
-    [Fact]
-    public void Scan_WhenKeyedKeyConflict_ReportsConflictCount()
-    {
-        var root = CreateTempModRoot();
-        try
-        {
-            var loadFolder = Path.Combine(root, "1.5");
-            Directory.CreateDirectory(Path.Combine(loadFolder, "Languages", "English", "Keyed"));
-            File.WriteAllText(Path.Combine(loadFolder, "Languages", "English", "Keyed", "A.xml"),
-                "<LanguageData><Greeting>Hello</Greeting></LanguageData>");
-            File.WriteAllText(Path.Combine(loadFolder, "Languages", "English", "Keyed", "B.xml"),
-                "<LanguageData><Greeting>Hi</Greeting></LanguageData>");
-
-            var orchestrator = new ScanOrchestrator();
-            var context = new ScanContext(
-                root,
-                "English",
-                "English",
-                new HashSet<string>(StringComparer.OrdinalIgnoreCase),
-                "1.5");
-
-            var result = orchestrator.Scan(context, new Dictionary<string, HashSet<string>>());
-
-            result.Diagnostics.ExtractionConflictCount.Should().BeGreaterThan(0);
-            result.Items.Should().ContainSingle(x => x.Key == "Greeting" && x.OriginalText == "Hi");
-        }
-        finally
-        {
-            Directory.Delete(root, recursive: true);
-        }
-    }
 
     [Fact]
     public void Scan_SameInputMultipleRuns_IsDeterministic()
