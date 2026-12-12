@@ -39,6 +39,31 @@ public sealed class TranslationExcelServiceTests : IDisposable
             .Should().HaveCount(2);
     }
 
+    /// <summary>离线 R1：导出 → 导入回读必须保留键与译文（§5 反翻译链路回归）。</summary>
+    [Fact]
+    public async Task RoundTrip_ExportThenImport_PreservesKeysAndTranslations()
+    {
+        var path = Path.Combine(_tempDirectory, "roundtrip.xlsx");
+        var first = CreateItem("1.7", "ThingDef.Wall.label", "Wall", "墙");
+        var second = CreateItem("1.7", "QuestScriptDef.X.LetterLabel", "Letter", "信件");
+        first.Markers.Add("conditional");
+        var items = new[] { first, second };
+
+        await _service.ExportAsync(path, items);
+        // 导出后把内存译文改旧，模拟“翻译在 Excel 里改过”的常规导入路径。
+        first.TranslatedText = "旧译";
+        second.TranslatedText = "旧信";
+        var preview = await _service.CreateImportPreviewAsync(path, items);
+
+        preview.Errors.Should().BeEmpty();
+        preview.CanApply.Should().BeTrue();
+        preview.Updates.Should().HaveCount(2);
+        preview.Updates.Select(update => update.Item.Key)
+            .Should().BeEquivalentTo(items.Select(item => item.Key));
+        preview.Updates.Select(update => update.TranslatedText)
+            .Should().BeEquivalentTo("墙", "信件");
+    }
+
     [Fact]
     public async Task ExportAsync_WritesMarkersForConditionalCandidates()
     {

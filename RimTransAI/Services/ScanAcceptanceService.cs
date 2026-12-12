@@ -70,6 +70,49 @@ public static class ScanAcceptanceService
             newOnlySamples);
     }
 
+    /// <summary>
+    /// §6 口径：把归一化后仍缺失的键分成「代码生成 def（XML 里不可见，程序集提到）」与
+    /// 「XML 中应存在但未提取」，用于验收门禁排除前者。
+    /// </summary>
+    public static MissingClassification ClassifyMissing(
+        IEnumerable<string> legacyKeys,
+        IEnumerable<string> newKeys,
+        IReadOnlyCollection<string>? codeDefNames = null)
+    {
+        ArgumentNullException.ThrowIfNull(legacyKeys);
+        ArgumentNullException.ThrowIfNull(newKeys);
+
+        var legacyNormalized = legacyKeys.Select(NormalizeKey).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var freshNormalized = newKeys.Select(NormalizeKey).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var codeDefs = new HashSet<string>(codeDefNames ?? [], StringComparer.OrdinalIgnoreCase);
+
+        var missing = legacyNormalized
+            .Where(key => !freshNormalized.Contains(key))
+            .OrderBy(key => key, StringComparer.Ordinal)
+            .ToArray();
+        var missingCodeDef = new List<string>();
+        var missingXml = new List<string>();
+        foreach (var key in missing)
+        {
+            if (IsCodeDefKey(key, codeDefs)) missingCodeDef.Add(key);
+            else missingXml.Add(key);
+        }
+
+        return new MissingClassification(
+            legacyNormalized.Count,
+            freshNormalized.Count,
+            legacyNormalized.Count - missing.Length,
+            missingCodeDef,
+            missingXml);
+    }
+
+    /// <summary>键形如 `DefType.DefName.子路径`；DefName 出现在程序集 IL 常量里 → 代码生成 def。</summary>
+    private static bool IsCodeDefKey(string normalizedKey, HashSet<string> codeDefNames)
+    {
+        var parts = normalizedKey.Split('.');
+        return parts.Length >= 2 && codeDefNames.Contains(parts[1]);
+    }
+
     /// <summary>确定性签名：键序列哈希。同一输入重复扫描必须得到相同签名。</summary>
     public static string ComputeSignature(IEnumerable<TranslationItem> items)
     {
@@ -100,4 +143,20 @@ public sealed record AcceptanceComparison(
 {
     /// <summary>归一化覆盖率（匹配 / 旧键数）。</summary>
     public double Coverage => LegacyCount == 0 ? 0 : (double)MatchedAfterNormalization / LegacyCount;
+}
+
+/// <summary>
+/// 归一化后缺失键的分类：代码生成 def（XML 不可见，程序集 IL 常量中出现）与 XML 应存在但未提取。
+/// XmlOnlyCoverage 是剔除代码生成 def 后的 XML 口径覆盖率，验收门禁用。
+/// </summary>
+public sealed record MissingClassification(
+    int LegacyNormalizedCount,
+    int NewNormalizedCount,
+    int MatchedNormalized,
+    IReadOnlyList<string> MissingCodeDef,
+    IReadOnlyList<string> MissingXml)
+{
+    /// <summary>XML 口径覆盖率：1 - XML 缺口 / 旧键总数。</summary>
+    public double XmlOnlyCoverage =>
+        LegacyNormalizedCount == 0 ? 0 : 1 - (double)MissingXml.Count / LegacyNormalizedCount;
 }

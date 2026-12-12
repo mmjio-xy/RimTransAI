@@ -46,6 +46,15 @@ public sealed class AcceptanceTests
             comparison.Coverage >= MinimumCoverage,
             $"键空间覆盖率 {comparison.Coverage:P1}（{comparison.MatchedAfterNormalization}/{comparison.LegacyCount}）低于门槛 {MinimumCoverage:P1}。");
 
+        // §15 口径：剔除代码生成 def（程序集 IL 常量中出现、XML 不可见）后的 XML 覆盖率门禁。
+        var classification = ScanAcceptanceService.ClassifyMissing(
+            languages.DefInjected.ByKey.Keys,
+            result.Candidates.Select(candidate => candidate.Key),
+            CodeDefDiscovery.Discover(local.AssemblyPath));
+        Assert.True(
+            classification.XmlOnlyCoverage >= 0.90,
+            $"XML 口径覆盖率 {classification.XmlOnlyCoverage:P1} 低于门槛 90%（XML 缺口 {classification.MissingXml.Count}，代码生成 def 缺口 {classification.MissingCodeDef.Count}，归一化旧键 {classification.LegacyNormalizedCount}）。");
+
         var candidates = result.Candidates.Select(candidate => candidate.Key).ToArray();
 
         // 代表键：句柄路径（HediffDef.stages 的元素句柄 + label）与 List<string> 逐元素键。
