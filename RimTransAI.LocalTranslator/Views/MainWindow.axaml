@@ -4,6 +4,7 @@
         xmlns:controls="using:RimTransAI.LocalTranslator.Controls"
         x:Class="RimTransAI.LocalTranslator.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
+        Icon="avares://RimTransAI.LocalTranslator/Assets/LocalTranslator.ico"
         Width="700" Height="560" MinWidth="620" MinHeight="500"
         Title="RimTransAI 本地翻译服务"
         WindowStartupLocation="CenterScreen">
