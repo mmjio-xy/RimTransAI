@@ -211,6 +211,7 @@ public partial class TranslationToolsViewModel : ViewModelBase
                 entry.Kind switch
                 {
                     MigrationMatchKind.Unique => "唯一",
+                    MigrationMatchKind.Equivalent => "等价",
                     MigrationMatchKind.Multiple => "多重",
                     _ => "未匹配",
                 },
@@ -218,8 +219,9 @@ public partial class TranslationToolsViewModel : ViewModelBase
         }
 
         MigrationSummary =
-            $"旧键 {_legacyKeys.Count}：唯一 {preview.UniqueCount}，多重 {preview.MultipleCount}，未匹配 {preview.UnmatchedCount}。" +
-            "唯一可直接复用译文；多重/未匹配需人工确认（预览阶段不改动任何文件）。";
+            $"旧键 {_legacyKeys.Count}：唯一 {preview.UniqueCount}，等价 {preview.EquivalentCount}，" +
+            $"多重 {preview.MultipleCount}，未匹配 {preview.UnmatchedCount}。" +
+            "唯一/等价需人工确认后才可复用译文；多重/未匹配需人工处理（预览阶段不改动任何文件）。";
         MigrationStatus = $"已与当前 {currentKeys.Count} 个新键比较。";
     }
 

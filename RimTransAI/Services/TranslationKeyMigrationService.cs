@@ -14,6 +14,9 @@ public enum MigrationMatchKind
     /// <summary>恰好匹配一个新键（直接复用译文）。</summary>
     Unique,
 
+    /// <summary>归一化后恰好匹配一个新键（形式等价，需确认后复用译文）。</summary>
+    Equivalent,
+
     /// <summary>归一化后匹配多个新键（需人工选择）。</summary>
     Multiple,
 
@@ -25,12 +28,23 @@ public enum MigrationMatchKind
 public sealed record MigrationEntry(
     string OldKey,
     MigrationMatchKind Kind,
-    IReadOnlyList<string> Candidates);
+    IReadOnlyList<string> Candidates,
+    string? Text = null)
+{
+    /// <summary>可确认复用的唯一新键；等价与歧义条目为空，必须人工处理。</summary>
+    public string? NewKey => Kind switch
+    {
+        MigrationMatchKind.Unique => Candidates.SingleOrDefault(),
+        _ => null,
+    };
+}
 
 /// <summary>旧工作簿迁移预览（§5：旧 Key 保留，预览 Unique/Multiple/Unmatched）。</summary>
 public sealed record MigrationPreview(IReadOnlyList<MigrationEntry> Entries)
 {
     public int UniqueCount => Entries.Count(entry => entry.Kind == MigrationMatchKind.Unique);
+
+    public int EquivalentCount => Entries.Count(entry => entry.Kind == MigrationMatchKind.Equivalent);
 
     public int MultipleCount => Entries.Count(entry => entry.Kind == MigrationMatchKind.Multiple);
 
@@ -75,7 +89,7 @@ public static class TranslationKeyMigrationService
             {
                 entries.Add(new MigrationEntry(
                     oldKey,
-                    normalized.Count == 1 ? MigrationMatchKind.Unique : MigrationMatchKind.Multiple,
+                    normalized.Count == 1 ? MigrationMatchKind.Equivalent : MigrationMatchKind.Multiple,
                     normalized.ToArray()));
                 continue;
             }
@@ -84,6 +98,83 @@ public static class TranslationKeyMigrationService
         }
 
         return new MigrationPreview(entries);
+    }
+
+    /// <summary>
+    /// B10：带译文与多对一拦截的迁移预览。两个旧键指向同一新键时一律降级为 Multiple，
+    /// 不允许自动合并（§4.4 多对一拦截）。
+    /// </summary>
+    public static MigrationPreview Preview(
+        IEnumerable<(string Key, string Text)> legacyRows,
+        IEnumerable<string> newKeys)
+    {
+        ArgumentNullException.ThrowIfNull(legacyRows);
+        var preview = Preview(legacyRows.Select(row => row.Key), newKeys);
+        var rowsByKey = legacyRows
+            .GroupBy(row => row.Key, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.Last().Text, StringComparer.Ordinal);
+
+        var claimedKeys = new Dictionary<string, int>(StringComparer.Ordinal);
+        var upgraded = new List<MigrationEntry>();
+        foreach (var entry in preview.Entries)
+        {
+            var text = rowsByKey.GetValueOrDefault(entry.OldKey, string.Empty);
+            if (entry.Kind is MigrationMatchKind.Unique or MigrationMatchKind.Equivalent)
+            {
+                var newKey = entry.Candidates.Single();
+                claimedKeys[newKey] = claimedKeys.GetValueOrDefault(newKey) + 1;
+                var multiToOne = claimedKeys[newKey] > 1;
+                upgraded.Add(new MigrationEntry(
+                    entry.OldKey,
+                    multiToOne ? MigrationMatchKind.Multiple : entry.Kind,
+                    entry.Candidates,
+                    text));
+            }
+            else
+            {
+                upgraded.Add(new MigrationEntry(entry.OldKey, entry.Kind, entry.Candidates, text));
+            }
+        }
+
+        return new MigrationPreview(upgraded);
+    }
+
+    /// <summary>
+    /// 只把人工接受、且能唯一映射的旧译文写入新工作簿：Key、译文两列；歧义/未匹配不写。
+    /// </summary>
+    public static void SaveConfirmed(
+        MigrationPreview preview,
+        IEnumerable<string> acceptedOldKeys,
+        string outputPath)
+    {
+        ArgumentNullException.ThrowIfNull(preview);
+        ArgumentNullException.ThrowIfNull(acceptedOldKeys);
+        ArgumentException.ThrowIfNullOrWhiteSpace(outputPath);
+
+        var accepted = acceptedOldKeys.ToHashSet(StringComparer.Ordinal);
+        var table = new System.Data.DataTable(TranslationExcelService.SheetName);
+        table.Columns.Add(TranslationExcelService.KeyColumn, typeof(string));
+        table.Columns.Add(TranslationExcelService.TranslatedTextColumn, typeof(string));
+        foreach (var entry in preview.Entries
+                     .Where(entry => accepted.Contains(entry.OldKey))
+                     .Where(entry => entry.Kind is MigrationMatchKind.Unique or MigrationMatchKind.Equivalent))
+        {
+            table.Rows.Add(entry.NewKey, entry.Text ?? string.Empty);
+        }
+
+        var directory = Path.GetDirectoryName(outputPath);
+        if (!string.IsNullOrEmpty(directory))
+        {
+            Directory.CreateDirectory(directory);
+        }
+
+        MiniExcel.SaveAs(
+            outputPath,
+            table,
+            printHeader: true,
+            sheetName: TranslationExcelService.SheetName,
+            excelType: ExcelType.XLSX,
+            overwriteFile: true);
     }
 
     /// <summary>

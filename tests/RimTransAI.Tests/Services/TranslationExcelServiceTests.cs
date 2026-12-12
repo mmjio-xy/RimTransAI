@@ -112,11 +112,13 @@ public sealed class TranslationExcelServiceTests : IDisposable
         IsInternalIdColumnHidden(path).Should().BeTrue();
         preview.CanApply.Should().BeTrue();
         preview.Rows.Should().BeEmpty();
-        preview.DeletedItems.Should().BeEquivalentTo(currentItems);
+        // B10：普通导出没有范围清单，缺行保守保留，不得据此批量排除。
+        preview.DeletedItems.Should().BeEmpty();
+        preview.Notes.Should().ContainSingle(message => message.Contains("缺行保留", StringComparison.Ordinal));
     }
 
     [Fact]
-    public async Task ImportPreview_WhenRowChangesAndAnotherIsDeleted_AppliesBothChanges()
+    public async Task ImportPreview_MissingRowWithoutScopeProof_KeepsTranslation()
     {
         var path = Path.Combine(_tempDirectory, "import.xlsx");
         var first = CreateItem("1.5", "A.label", "Alpha", "旧译文");
@@ -128,13 +130,33 @@ public sealed class TranslationExcelServiceTests : IDisposable
         preview.Errors.Should().BeEmpty();
         preview.CanApply.Should().BeTrue();
         preview.Updates.Should().ContainSingle();
-        preview.DeletedItems.Should().ContainSingle().Which.Should().BeSameAs(deleted);
+        preview.DeletedItems.Should().BeEmpty();
+        preview.Notes.Should().ContainSingle(message => message.Contains("缺行保留", StringComparison.Ordinal));
 
         _service.ApplyImport(preview);
 
         first.TranslatedText.Should().Be("新译文");
         first.Status.Should().Be("已翻译");
         first.IsExcluded.Should().BeFalse();
+        deleted.IsExcluded.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ImportPreview_FullScopeExportWithDeletedRow_ExcludesOnlyWithProof()
+    {
+        var path = Path.Combine(_tempDirectory, "full-scope-delete.xlsx");
+        var kept = CreateItem("1.5", "A.label", "Alpha", "甲");
+        var deleted = CreateItem("1.5", "B.label", "Beta", "乙");
+        var scope = ExportScope.ForItems([kept, deleted], isFullScope: true);
+        await _service.ExportAsync(path, scope, [kept, deleted]);
+        RemoveDataRows(path);
+
+        var preview = await _service.CreateImportPreviewAsync(path, scope);
+        preview.Errors.Should().BeEmpty();
+        preview.DeletedItems.Should().BeEquivalentTo([kept, deleted]);
+
+        _service.ApplyImport(preview);
+        kept.IsExcluded.Should().BeTrue();
         deleted.IsExcluded.Should().BeTrue();
     }
 
@@ -196,10 +218,11 @@ public sealed class TranslationExcelServiceTests : IDisposable
             CreateItem("1.5", "A.label", "Alpha", "甲"),
             CreateItem("1.5", "B.label", "Beta", "乙")
         };
-        WriteWorkbook(path, [CreateExcelRow(items[0], "甲")]);
+        var scope = ExportScope.ForItems(items, isFullScope: true);
+        await _service.ExportAsync(path, scope, items);
         RemoveDataRows(path);
 
-        var preview = await _service.CreateImportPreviewAsync(path, items);
+        var preview = await _service.CreateImportPreviewAsync(path, scope);
 
         preview.Errors.Should().BeEmpty();
         preview.CanApply.Should().BeTrue();

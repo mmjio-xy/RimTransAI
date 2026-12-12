@@ -22,15 +22,16 @@ public sealed class TranslationKeyMigrationServiceTests
     }
 
     [Fact]
-    public void Preview_NormalizedMatchIsUnique()
+    public void Preview_NormalizedMatchIsEquivalent()
     {
         var preview = TranslationKeyMigrationService.Preview(
             ["Thing.comps.CompProperties_Explosive.explodeRadius"],
             ["Thing.comps.CompExplosive.explodeRadius"]);
 
         var entry = Assert.Single(preview.Entries);
-        Assert.Equal(MigrationMatchKind.Unique, entry.Kind);
+        Assert.Equal(MigrationMatchKind.Equivalent, entry.Kind);
         Assert.Equal(["Thing.comps.CompExplosive.explodeRadius"], entry.Candidates);
+        Assert.Equal(1, preview.EquivalentCount);
     }
 
     [Fact]
@@ -58,6 +59,52 @@ public sealed class TranslationKeyMigrationServiceTests
         Assert.Equal(MigrationMatchKind.Unmatched, entry.Kind);
         Assert.Empty(entry.Candidates);
         Assert.Equal(1, preview.UnmatchedCount);
+    }
+
+    [Fact]
+    public void Preview_MultiToOneIsDowngradedToMultiple()
+    {
+        var preview = TranslationKeyMigrationService.Preview(
+            [("A.label", "甲"), ("A.label.li", "乙")],
+            ["A.label"]);
+
+        var entries = preview.Entries.ToDictionary(entry => entry.OldKey, StringComparer.Ordinal);
+        Assert.Equal(2, entries.Count);
+        Assert.Equal(MigrationMatchKind.Unique, entries["A.label"].Kind);
+        Assert.Equal("甲", entries["A.label"].Text);
+        Assert.Equal(MigrationMatchKind.Multiple, entries["A.label.li"].Kind);
+    }
+
+    [Fact]
+    public void SaveConfirmed_WritesOnlyUnambiguousAcceptedRows()
+    {
+        var preview = TranslationKeyMigrationService.Preview(
+            [("A.label", "甲"), ("A.label.li", "乙")],
+            ["A.label"]);
+        var path = System.IO.Path.Combine(
+            System.IO.Path.GetTempPath(),
+            $"rimtrans-confirmed-{System.Guid.NewGuid():N}.xlsx");
+        try
+        {
+            TranslationKeyMigrationService.SaveConfirmed(preview, ["A.label", "A.label.li"], path);
+
+            var columns = MiniExcelLibs.MiniExcel.GetColumns(path, useHeaderRow: true);
+            Assert.Contains(TranslationExcelService.KeyColumn, columns);
+            Assert.Contains(TranslationExcelService.TranslatedTextColumn, columns);
+            var rows = MiniExcelLibs.MiniExcel.Query(path, useHeaderRow: true)
+                .Cast<IDictionary<string, object>>()
+                .ToList();
+            var row = Assert.Single(rows);
+            Assert.Equal("A.label", row[TranslationExcelService.KeyColumn] as string);
+            Assert.Equal("甲", row[TranslationExcelService.TranslatedTextColumn] as string);
+        }
+        finally
+        {
+            if (System.IO.File.Exists(path))
+            {
+                System.IO.File.Delete(path);
+            }
+        }
     }
 
     [Fact]

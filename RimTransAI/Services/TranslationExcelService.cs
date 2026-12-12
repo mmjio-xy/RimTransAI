@@ -25,6 +25,67 @@ public sealed record TranslationExcelUpdate(
     TranslationItem Item,
     string TranslatedText);
 
+/// <summary>
+/// 导出的范围快照（B10）：行 ID 集合 + 是否全量 + 摘要。导入时以范围回读校验，
+/// 缺行默认保留——“缺行=删除”只在全量导出且清单证明一致时才允许。
+/// </summary>
+public sealed class ExportScope
+{
+    private readonly Dictionary<string, TranslationItem> _snapshot = new(StringComparer.Ordinal);
+
+    private ExportScope(IReadOnlyList<string> rowIds, bool isFullScope, string digest)
+    {
+        RowIds = rowIds;
+        IsFullScope = isFullScope;
+        Digest = digest;
+    }
+
+    public IReadOnlyList<string> RowIds { get; }
+
+    public bool IsFullScope { get; }
+
+    public string Digest { get; }
+
+    public static ExportScope ForItems(IEnumerable<TranslationItem> items, bool isFullScope)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        var snapshot = new Dictionary<string, TranslationItem>(StringComparer.Ordinal);
+        foreach (var item in items)
+        {
+            snapshot[TranslationExcelService.CreateRowId(item)] = item;
+        }
+
+        var ids = snapshot.Keys.OrderBy(id => id, StringComparer.Ordinal).ToArray();
+        var digest = Convert.ToHexString(
+            SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', ids))));
+        var scope = new ExportScope(ids, isFullScope, digest);
+        foreach (var pair in snapshot)
+        {
+            scope._snapshot[pair.Key] = pair.Value;
+        }
+
+        return scope;
+    }
+
+    public TranslationItem? Find(string rowId) => _snapshot.GetValueOrDefault(rowId);
+
+    public bool Contains(string rowId) => _snapshot.ContainsKey(rowId);
+}
+
+/// <summary>导入校验结果（B10）：严格拒绝未知/重复/约束列变化；缺行只报告不默认删除。</summary>
+public sealed record TranslationExcelValidation(
+    IReadOnlyList<TranslationExcelRow> Rows,
+    IReadOnlyList<string> UnknownRowIds,
+    IReadOnlyList<string> DuplicateRowIds,
+    IReadOnlyList<string> ChangedRowIds,
+    IReadOnlyList<string> MissingRowIds,
+    bool HasFullScopeProof,
+    IReadOnlyList<string> Errors,
+    IReadOnlyList<string> Notes)
+{
+    public bool CanApply => Errors.Count == 0;
+}
+
 public sealed class TranslationExcelImportPreview
 {
     public IReadOnlyList<TranslationExcelRow> Rows { get; init; } = [];
@@ -32,6 +93,7 @@ public sealed class TranslationExcelImportPreview
     public IReadOnlyList<TranslationExcelUpdate> Updates { get; init; } = [];
     public IReadOnlyList<TranslationItem> DeletedItems { get; init; } = [];
     public IReadOnlyList<string> Errors { get; init; } = [];
+    public IReadOnlyList<string> Notes { get; init; } = [];
     public int UnchangedCount { get; init; }
     public bool CanApply => Errors.Count == 0;
 }
@@ -57,6 +119,36 @@ public sealed class TranslationExcelService
         ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
         ArgumentNullException.ThrowIfNull(items);
 
+        await SaveExportAsync(filePath, items.Where(item => !item.IsExcluded), cancellationToken);
+    }
+
+    /// <summary>按范围快照导出，并写配套清单（摘要/全量标记），供导入时做范围证明。</summary>
+    public async Task ExportAsync(
+        string filePath,
+        ExportScope scope,
+        IEnumerable<TranslationItem> items,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
+        ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(items);
+
+        var selected = items
+            .Where(item => !item.IsExcluded)
+            .Where(item => scope.Contains(CreateRowId(item)))
+            .ToList();
+        await SaveExportAsync(filePath, selected, cancellationToken);
+        await File.WriteAllTextAsync(
+            ManifestPath(filePath),
+            $"RimTransAIExportScope v1\n{scope.Digest}\n{(scope.IsFullScope ? "full" : "subset")}\n{scope.RowIds.Count}\n",
+            cancellationToken);
+    }
+
+    private static async Task SaveExportAsync(
+        string filePath,
+        IEnumerable<TranslationItem> items,
+        CancellationToken cancellationToken)
+    {
         var table = CreateExportTable(items.Where(item => !item.IsExcluded));
         var isEmpty = table.Rows.Count == 0;
         if (isEmpty)
@@ -84,60 +176,104 @@ public sealed class TranslationExcelService
         string filePath,
         IReadOnlyList<TranslationItem> currentScopeItems,
         CancellationToken cancellationToken = default)
+        => await CreateImportPreviewAsync(
+            filePath,
+            ExportScope.ForItems(currentScopeItems, isFullScope: false),
+            cancellationToken);
+
+    public async Task<TranslationExcelImportPreview> CreateImportPreviewAsync(
+        string filePath,
+        ExportScope scope,
+        CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
-        ArgumentNullException.ThrowIfNull(currentScopeItems);
+        ArgumentNullException.ThrowIfNull(scope);
+
+        var validation = await ValidateImportAsync(filePath, scope, cancellationToken);
+        if (!validation.CanApply)
+        {
+            return new TranslationExcelImportPreview
+            {
+                Rows = validation.Rows,
+                Errors = validation.Errors,
+                Notes = validation.Notes
+            };
+        }
+
+        return BuildPreview(validation, scope);
+    }
+
+    /// <summary>严格导入校验：缺列、未知/重复行、约束列被改都拒绝；缺行只报告，是否删除由范围证明决定。</summary>
+    public async Task<TranslationExcelValidation> ValidateImportAsync(
+        string filePath,
+        ExportScope scope,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
+        ArgumentNullException.ThrowIfNull(scope);
 
         if (!File.Exists(filePath))
         {
-            return ErrorPreview("Excel 文件不存在。");
+            return ValidationError("Excel 文件不存在。");
         }
 
         try
         {
-            var columns = MiniExcel.GetColumns(
-                filePath,
-                useHeaderRow: true,
-                sheetName: SheetName,
-                excelType: ExcelType.XLSX,
-                startCell: "A1",
-                configuration: null);
-            var missingColumns = RequiredColumns
-                .Where(required => !columns.Contains(required, StringComparer.Ordinal))
-                .ToArray();
-            if (missingColumns.Length > 0)
-            {
-                return ErrorPreview($"表格缺少必要列：{string.Join("、", missingColumns)}。");
-            }
-
-            IEnumerable<object> importedRows;
+            List<string> columns;
             try
             {
-                var query = await MiniExcel.QueryAsync(
+                columns = MiniExcel.GetColumns(
                     filePath,
                     useHeaderRow: true,
                     sheetName: SheetName,
                     excelType: ExcelType.XLSX,
                     startCell: "A1",
-                    configuration: null,
-                    cancellationToken: cancellationToken);
-                importedRows = query?.ToList() ?? [];
+                    configuration: null).ToList();
             }
-            catch (ArgumentNullException ex) when (ex.ParamName == "source")
+            catch (ArgumentNullException)
             {
-                // MiniExcel 对仅保留表头的工作表返回空源；这是“删除全部行”的有效输入。
-                importedRows = [];
+                // 仅保留表头的工作表在部分 MiniExcel 版本里会以 ArgumentNullException("source")
+                // 表示空数据源；按空工作簿处理（删除全部行的有效输入）。
+                columns = RequiredColumns.ToList();
             }
-            return BuildPreview(importedRows, currentScopeItems);
-        }
-        catch (ArgumentNullException ex) when (
-            ex.ParamName == "source" && IsHeaderOnlyWorksheet(filePath))
-        {
-            return BuildPreview([], currentScopeItems);
+            var missingColumns = RequiredColumns
+                .Where(required => !columns.Contains(required, StringComparer.Ordinal))
+                .ToArray();
+            if (missingColumns.Length > 0)
+            {
+                return ValidationError($"表格缺少必要列：{string.Join("、", missingColumns)}。");
+            }
+
+            var rows = await ReadRowsAsync(filePath, cancellationToken);
+            return BuildValidation(rows, scope, TryReadManifest(filePath));
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or ArgumentException)
         {
-            return ErrorPreview($"Excel 文件读取失败：{ex.Message}");
+            return ValidationError($"Excel 文件读取失败：{ex.Message}");
+        }
+    }
+
+    private static async Task<IReadOnlyList<TranslationExcelRow>> ReadRowsAsync(
+        string filePath,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var query = await MiniExcel.QueryAsync(
+                filePath,
+                useHeaderRow: true,
+                sheetName: SheetName,
+                excelType: ExcelType.XLSX,
+                startCell: "A1",
+                configuration: null,
+                cancellationToken: cancellationToken);
+            return (query?.Select(ReadRow) ?? []).ToList();
+        }
+        catch (ArgumentNullException)
+        {
+            // MiniExcel 对仅保留表头的工作表返回空源（ParamName 随版本可能为空或 source）；
+            // 这是“删除全部行”的有效输入，而不是读取失败。
+            return [];
         }
     }
 
@@ -187,63 +323,76 @@ public sealed class TranslationExcelService
         return table;
     }
 
-    private static TranslationExcelImportPreview BuildPreview(
-        IEnumerable<object> importedRows,
-        IReadOnlyList<TranslationItem> currentScopeItems)
+    private static TranslationExcelValidation BuildValidation(
+        IReadOnlyList<TranslationExcelRow> rows,
+        ExportScope scope,
+        ExportScopeManifest? manifest)
     {
         var errors = new List<string>();
-        var rows = importedRows
-            .Select(ReadRow)
-            .ToList();
-
-        var currentGroups = currentScopeItems
-            .GroupBy(CreateRowId, StringComparer.Ordinal)
-            .ToDictionary(group => group.Key, group => group.ToList());
+        var notes = new List<string>();
         var importedGroups = rows.GroupBy(row => row.InternalId, StringComparer.Ordinal).ToList();
 
-        var duplicateCurrent = currentGroups.Where(pair => pair.Value.Count > 1).ToList();
-        if (duplicateCurrent.Count > 0)
-        {
-            errors.Add($"当前 Mod 表格中存在 {duplicateCurrent.Count} 组重复的内部行标识，无法可靠同步。");
-        }
-
-        var duplicateImported = importedGroups.Where(group => group.Count() > 1).ToList();
-        if (duplicateImported.Count > 0)
-        {
-            errors.Add($"导入表格中存在 {duplicateImported.Count} 组重复的内部行标识。");
-        }
-
-        var unknownRows = importedGroups
-            .Where(group => !currentGroups.ContainsKey(group.Key))
-            .SelectMany(group => group)
+        var duplicateRowIds = importedGroups
+            .Where(group => group.Count() > 1)
+            .Select(group => group.Key)
             .ToList();
-        if (unknownRows.Count > 0)
+        if (duplicateRowIds.Count > 0)
         {
-            errors.Add($"有 {unknownRows.Count} 行与当前 Mod 或当前版本过滤结果不一致。");
+            errors.Add($"导入表格中存在 {duplicateRowIds.Count} 组重复的内部行标识。");
         }
 
-        var modifiedConstraints = importedGroups
-            .Where(group => currentGroups.TryGetValue(group.Key, out var items) && items.Count == 1)
-            .Select(group => new { Row = group.First(), Item = currentGroups[group.Key].Single() })
-            .Where(entry =>
+        var unknownRowIds = importedGroups
+            .Where(group => !scope.Contains(group.Key))
+            .Select(group => group.Key)
+            .ToList();
+        if (unknownRowIds.Count > 0)
+        {
+            errors.Add($"有 {unknownRowIds.Count} 行不属于本次导出的范围（行与当前 Mod 或版本过滤结果不一致）。");
+        }
+
+        var changedRowIds = importedGroups
+            .Where(group => group.Count() == 1 && scope.Contains(group.Key))
+            .Select(group => new { Row = group.First(), Item = scope.Find(group.Key) })
+            .Where(entry => entry.Item is not null && (
                 !string.Equals(entry.Row.Version, entry.Item.Version, StringComparison.Ordinal) ||
                 !string.Equals(entry.Row.Key, entry.Item.Key, StringComparison.Ordinal) ||
-                !string.Equals(entry.Row.OriginalText, entry.Item.OriginalText, StringComparison.Ordinal))
+                !string.Equals(entry.Row.OriginalText, entry.Item.OriginalText, StringComparison.Ordinal)))
+            .Select(entry => entry.Row.InternalId)
             .ToList();
-        if (modifiedConstraints.Count > 0)
+        if (changedRowIds.Count > 0)
         {
-            errors.Add($"有 {modifiedConstraints.Count} 行修改了版本、Key 或原文，无法导入。");
+            errors.Add($"有 {changedRowIds.Count} 行修改了版本、Key 或原文，无法导入。");
         }
 
-        if (errors.Count > 0)
+        var importedIds = importedGroups.Select(group => group.Key).ToHashSet(StringComparer.Ordinal);
+        var missingRowIds = scope.RowIds.Where(id => !importedIds.Contains(id)).ToList();
+        var hasFullScopeProof =
+            manifest is not null &&
+            manifest.IsFullScope &&
+            string.Equals(manifest.Digest, scope.Digest, StringComparison.Ordinal) &&
+            scope.IsFullScope;
+        if (missingRowIds.Count > 0 && !hasFullScopeProof)
         {
-            return new TranslationExcelImportPreview
-            {
-                Rows = rows,
-                Errors = errors
-            };
+            notes.Add($"有 {missingRowIds.Count} 行不在工作簿中；未启用全量范围证明，按“缺行保留”处理。");
         }
 
+        return new TranslationExcelValidation(
+            rows,
+            unknownRowIds,
+            duplicateRowIds,
+            changedRowIds,
+            missingRowIds,
+            hasFullScopeProof,
+            errors,
+            notes);
+    }
+
+    private static TranslationExcelImportPreview BuildPreview(
+        TranslationExcelValidation validation,
+        ExportScope scope)
+    {
+        var rows = validation.Rows;
+        var importedGroups = rows.GroupBy(row => row.InternalId, StringComparer.Ordinal).ToList();
         var updates = new List<TranslationExcelUpdate>();
         var matchedItems = new List<TranslationExcelUpdate>();
         var importedIds = new HashSet<string>(StringComparer.Ordinal);
@@ -251,7 +400,7 @@ public sealed class TranslationExcelService
         foreach (var group in importedGroups)
         {
             var row = group.Single();
-            var item = currentGroups[group.Key].Single();
+            var item = scope.Find(group.Key)!;
             importedIds.Add(group.Key);
             var matchedItem = new TranslationExcelUpdate(item, row.TranslatedText);
             matchedItems.Add(matchedItem);
@@ -265,11 +414,14 @@ public sealed class TranslationExcelService
             }
         }
 
-        var deletedItems = currentGroups
-            .Where(pair => !importedIds.Contains(pair.Key))
-            .SelectMany(pair => pair.Value)
-            .Where(item => !item.IsExcluded)
-            .ToList();
+        // B10：缺行默认保留；“缺行=删除”只在全量导出且清单摘要一致时成立。
+        var deletedItems = validation.HasFullScopeProof
+            ? validation.MissingRowIds
+                .Select(scope.Find)
+                .Where(item => item is not null && !item.IsExcluded)
+                .Select(item => item!)
+                .ToList()
+            : [];
 
         return new TranslationExcelImportPreview
         {
@@ -277,7 +429,8 @@ public sealed class TranslationExcelService
             MatchedItems = matchedItems,
             Updates = updates,
             DeletedItems = deletedItems,
-            UnchangedCount = unchangedCount
+            UnchangedCount = unchangedCount,
+            Notes = validation.Notes
         };
     }
 
@@ -317,8 +470,36 @@ public sealed class TranslationExcelService
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
     }
 
-    private static TranslationExcelImportPreview ErrorPreview(string error) =>
-        new() { Errors = [error] };
+    private static TranslationExcelValidation ValidationError(string error) =>
+        new([], [], [], [], [], false, [error], []);
+
+    private sealed record ExportScopeManifest(string Digest, bool IsFullScope);
+
+    private static string ManifestPath(string filePath) => filePath + ".scope";
+
+    private static ExportScopeManifest? TryReadManifest(string filePath)
+    {
+        var manifestPath = ManifestPath(filePath);
+        if (!File.Exists(manifestPath))
+        {
+            return null;
+        }
+
+        try
+        {
+            var lines = File.ReadAllLines(manifestPath);
+            if (lines.Length < 3 || !string.Equals(lines[0], "RimTransAIExportScope v1", StringComparison.Ordinal))
+            {
+                return null;
+            }
+
+            return new ExportScopeManifest(lines[1], string.Equals(lines[2], "full", StringComparison.Ordinal));
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+    }
 
     private static bool IsHeaderOnlyWorksheet(string filePath)
     {
