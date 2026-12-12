@@ -211,6 +211,9 @@
                         <Button Content="翻译工具"
                                 Command="{Binding OpenTranslationToolsCommand}"
                                 Theme="{DynamicResource SolidButton}" />
+                        <CheckBox Content="只看标记项"
+                                  IsChecked="{Binding ShowOnlyMarked}"
+                                  VerticalAlignment="Center" />
                     </StackPanel>
 
                     <DataGrid x:Name="TranslationDataGrid"
@@ -257,6 +260,7 @@
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
                             <DataGridTextColumn Header="状态" Binding="{Binding Status}" Width="100" IsReadOnly="True" />
+                            <DataGridTextColumn Header="标记" Binding="{Binding MarkerText}" Width="160" IsReadOnly="True" />
                         </DataGrid.Columns>
                     </DataGrid>
                 </Grid>

@@ -54,6 +54,9 @@ public partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty] private string _currentDataState = "请选择中栏 Mod，并点击“加载翻译条目”。";
     [ObservableProperty] private bool _isTranslationTableReadOnly = true;
     [ObservableProperty] private bool _isCurrentModLoaded;
+    [ObservableProperty] private bool _showOnlyMarked;
+
+    partial void OnShowOnlyMarkedChanged(bool value) => ApplyFilter();
 
     public ObservableCollection<TranslationItem> TranslationItems { get; } = new();
     public ObservableCollection<string> AvailableVersions { get; } = new();
@@ -557,7 +560,8 @@ public partial class MainWindowViewModel : ViewModelBase
         if (_allItems.Count == 0) return;
 
         var filtered = GetCurrentVersionScopeItems()
-            .Where(item => !item.IsExcluded);
+            .Where(item => !item.IsExcluded)
+            .Where(item => !ShowOnlyMarked || item.Markers.Count > 0);
 
         foreach (var item in filtered)
         {

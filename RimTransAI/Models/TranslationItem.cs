@@ -49,4 +49,7 @@ public partial class TranslationItem : ObservableObject
     // 五类多报标记（conditional / unknown_field / from_unused_version_folder / conflict_loser / patch_may_add）。
     // 用于 Excel 筛选与统计；空列表表示无标记。
     public List<string> Markers { get; init; } = [];
+
+    /// <summary>标记的展示形式（空字符串表示无标记）。</summary>
+    public string MarkerText => Markers.Count == 0 ? string.Empty : string.Join(", ", Markers);
 }
