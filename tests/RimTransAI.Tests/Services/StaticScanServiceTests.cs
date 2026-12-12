@@ -1,4 +1,5 @@
 using RimTransAI.Loading;
+using RimTransAI.Models;
 using RimTransAI.Services;
 using Xunit;
 
@@ -43,6 +44,35 @@ public sealed class StaticScanServiceTests
         var service = new StaticScanService();
         Assert.Throws<ArgumentException>(() => service.Scan());
     }
+
+    [Fact]
+    public void FilterItemsToTargetMod_KeepsOnlyTargetPackageItems()
+    {
+        var result = new StaticScanResult(
+            [
+                Item("ThingDef.A.label", "Ludeon.RimWorld/Data/Core/Defs/Things.xml"),
+                Item("ThingDef.B.label", "Phonicmas.RimDark.FrameworkCore/1.7/Defs/Things.xml"),
+                Item("Tip", "Ludeon.RimWorld/Languages/English/Keyed/Misc.xml"),
+                Item("BEWH.Key", "Phonicmas.RimDark.FrameworkCore/Languages/ChineseSimplified/Keyed/FromCode.xml"),
+            ],
+            [],
+            "1.7.4990 rev1069",
+            3);
+
+        var filtered = StaticScanService.FilterItemsToTargetMod(result, "phonicmas.rimdark.frameworkcore");
+
+        Assert.Equal(2, filtered.Items.Count);
+        Assert.All(filtered.Items, item => Assert.StartsWith("Phonicmas.RimDark.FrameworkCore/", item.ExtractionSourceContext));
+        Assert.Contains(filtered.Items, item => item.Key == "ThingDef.B.label");
+        Assert.Contains(filtered.Items, item => item.Key == "BEWH.Key");
+    }
+
+    private static TranslationItem Item(string key, string context) => new()
+    {
+        Key = key,
+        OriginalText = key,
+        ExtractionSourceContext = context,
+    };
 
     private void WriteFile(string relative, string content)
     {

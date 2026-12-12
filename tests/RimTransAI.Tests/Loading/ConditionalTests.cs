@@ -117,6 +117,37 @@ public sealed class ConditionalTests
     }
 
     [Fact]
+    public void TargetModModeEvaluatesConditionalsAgainstProvidedActiveMods()
+    {
+        var root = CreateTempDirectory();
+        try
+        {
+            var gameRoot = Path.Combine(root, "game");
+            WriteAbout(Path.Combine(gameRoot, "Data", "Core"), "Ludeon.RimWorld");
+            WriteDefs(Path.Combine(gameRoot, "Data", "Core"), "<ThingDef><defName>Core</defName><label>CoreLabel</label></ThingDef>");
+            var target = Path.Combine(root, "target");
+            WriteAbout(target, "Test.Target");
+            Directory.CreateDirectory(Path.Combine(target, "Defs"));
+            File.WriteAllText(Path.Combine(target, "Defs", "Conditional.xml"),
+                "<Defs><ThingDef MayRequire=\"Test.Dlc\"><defName>DlcThing</defName><label>DlcLabel</label></ThingDef></Defs>");
+            File.WriteAllText(Path.Combine(gameRoot, "Version.txt"), "1.7.4990 rev1069");
+
+            // 活动列表未知时单 Mod 模式只承认 Core 与目标 Mod：条件 def 被严格模式跳过。
+            var strict = StaticLoader.Load(new StaticLoadOptions(gameRoot, TargetModRoot: target));
+            Assert.DoesNotContain("ThingDef.DlcThing.label", strict.Candidates.Select(c => c.Key));
+
+            // 调用方提供活动列表后，条件 def 按该列表判断。
+            var withDlc = StaticLoader.Load(new StaticLoadOptions(
+                gameRoot, ActiveMods: Mods("Test.Dlc"), TargetModRoot: target));
+            Assert.Contains("ThingDef.DlcThing.label", withDlc.Candidates.Select(c => c.Key));
+        }
+        finally
+        {
+            TryDelete(root);
+        }
+    }
+
+    [Fact]
     public void TargetModModeLoadsCoreAndTargetOnly()
     {
         var root = CreateTempDirectory();

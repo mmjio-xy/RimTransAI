@@ -64,7 +64,8 @@ public static class KeyedLanguageLoader
     }
 
     /// <summary>从任意资源文件系统（磁盘 / zip / tar 的语言目录根）载入 `Keyed/` 树。</summary>
-    public static KeyedTranslationSet LoadFromFileSystem(IResourceFileSystem fileSystem, string language)
+    public static KeyedTranslationSet LoadFromFileSystem(
+        IResourceFileSystem fileSystem, string language, string? packageId = null)
     {
         ArgumentNullException.ThrowIfNull(fileSystem);
         ArgumentException.ThrowIfNullOrWhiteSpace(language);
@@ -103,7 +104,7 @@ public static class KeyedLanguageLoader
                 entries.Add(new KeyedEntry(
                     key,
                     text,
-                    new SourceLocation(language, relative.Replace('\\', '/'))));
+                    new SourceLocation(packageId ?? language, relative.Replace('\\', '/'))));
             }
         }
 

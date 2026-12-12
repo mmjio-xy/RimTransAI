@@ -127,16 +127,57 @@ public sealed class StaticScanService
 
         try
         {
+            var activeMods = StaticLoader.ReadActiveMods(Path.Combine(gameRoot, "ModsConfig.xml"));
             var options = new StaticLoadOptions(
                 gameRoot,
                 Metadata: metadata,
+                ActiveMods: activeMods.Count == 0
+                    ? null
+                    : new HashSet<string>(activeMods, StringComparer.OrdinalIgnoreCase),
                 TargetModRoot: Path.GetFullPath(modPath));
             var result = new StaticScanService(options).Scan();
+            var targetPackage = ResolveTargetPackageId(Path.GetFullPath(modPath));
+            if (!string.IsNullOrWhiteSpace(targetPackage))
+            {
+                result = FilterItemsToTargetMod(result, targetPackage);
+            }
             return (result, null);
         }
         catch (Exception ex)
         {
             return (null, $"静态载入异常：{ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// 单 Mod 模式为了解析 ParentName 继承会同时载入 Core，但界面与翻译流水线只应展示
+    /// 目标 Mod 自己的条目；按来源上下文（`PackageId/相对路径`）过滤掉 Core（及任何父级内容）的条目。
+    /// </summary>
+    public static StaticScanResult FilterItemsToTargetMod(StaticScanResult result, string targetPackageId)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        ArgumentException.ThrowIfNullOrWhiteSpace(targetPackageId);
+        var prefix = targetPackageId.Trim() + "/";
+        return result with
+        {
+            Items = result.Items
+                .Where(item => item.ExtractionSourceContext is not null &&
+                               item.ExtractionSourceContext.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                .ToList(),
+        };
+    }
+
+    private static string? ResolveTargetPackageId(string modRoot)
+    {
+        try
+        {
+            return ModCatalogBuilder.Build([modRoot])
+                .FirstOrDefault(m => string.Equals(Path.GetFullPath(m.RootPath), modRoot, StringComparison.OrdinalIgnoreCase))
+                ?.PackageId;
+        }
+        catch (Exception)
+        {
+            return null;
         }
     }
 

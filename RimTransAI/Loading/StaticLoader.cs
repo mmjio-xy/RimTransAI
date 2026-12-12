@@ -106,7 +106,8 @@ public static class StaticLoader
             if (Directory.Exists(sourceLanguageDir))
             {
                 using var languageFs = new DiskFileSystem(sourceLanguageDir);
-                var keyedSet = KeyedLanguageLoader.LoadFromFileSystem(languageFs, options.SourceLanguage);
+                var keyedSet = KeyedLanguageLoader.LoadFromFileSystem(
+                    languageFs, options.SourceLanguage, mod.PackageId);
                 diagnostics.AddRange(keyedSet.Diagnostics);
                 foreach (var entry in keyedSet.Entries)
                 {
@@ -271,7 +272,7 @@ public static class StaticLoader
                     defEntries.Add(entry);
                 }
 
-                var keyedSet = KeyedLanguageLoader.LoadFromFileSystem(fileSystem, language);
+                var keyedSet = KeyedLanguageLoader.LoadFromFileSystem(fileSystem, language, mod.PackageId);
                 diagnostics.AddRange(keyedSet.Diagnostics);
                 foreach (var entry in keyedSet.Entries)
                 {
@@ -353,6 +354,12 @@ public static class StaticLoader
             // 优先使用目标 Mod 自身的目录实例（可能不在游戏 Mods 目录下）。
             var selectedMods = core.Concat([target]).DistinctBy(m => m.PackageId, StringComparer.OrdinalIgnoreCase).ToArray();
             var selectedActive = new HashSet<string>(selectedMods.Select(m => m.PackageId), StringComparer.OrdinalIgnoreCase);
+            // 单 Mod 模式仍按调用方提供的活动列表判断 MayRequire/IfModActive（用于 DLC/依赖过滤），
+            // 但不会因此载入这些 Mod 的 def——只影响条件判断。
+            if (options.ActiveMods is { Count: > 0 } activeMods)
+            {
+                selectedActive.UnionWith(activeMods);
+            }
             var selectedOrder = selectedMods.Select(m => m.PackageId).ToArray();
             return (selectedMods, selectedActive, selectedOrder);
         }
@@ -404,7 +411,8 @@ public static class StaticLoader
         return File.Exists(path) ? File.ReadAllText(path).Trim() : null;
     }
 
-    private static List<string> ReadActiveMods(string modsConfigPath)
+    /// <summary>读取 ModsConfig.xml 的 activeMods 列表；文件不存在时返回空列表。</summary>
+    public static List<string> ReadActiveMods(string modsConfigPath)
     {
         if (!File.Exists(modsConfigPath)) return [];
         var doc = XDocument.Load(modsConfigPath);
