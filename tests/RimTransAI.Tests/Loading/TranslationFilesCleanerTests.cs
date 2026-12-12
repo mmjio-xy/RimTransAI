@@ -125,6 +125,46 @@ public sealed class TranslationFilesCleanerTests
         Assert.Empty(files);
     }
 
+    [Fact]
+    public void CleanKeyed_WritesTranslatedValuesWithEnglishCommentsAndTodo()
+    {
+        var files = TranslationFilesCleaner.CleanKeyed(
+            [("Keyed/Misc.xml", "<LanguageData><KeyA>Hello</KeyA><KeyB>World</KeyB></LanguageData>")],
+            new Dictionary<string, string> { ["KeyA"] = "你好" });
+
+        var file = Assert.Single(files);
+        Assert.Equal("Keyed/Misc.xml", file.RelativePath);
+        Assert.Contains("<!-- EN: Hello -->", file.Content);
+        Assert.Contains("<KeyA>你好</KeyA>", file.Content);
+        Assert.Contains("<KeyB>TODO</KeyB>", file.Content);
+    }
+
+    [Fact]
+    public void CleanKeyed_AppendsUnusedKeysToUnusedFile()
+    {
+        var files = TranslationFilesCleaner.CleanKeyed(
+            [("Keyed/Misc.xml", "<LanguageData><KeyA>Hello</KeyA></LanguageData>")],
+            new Dictionary<string, string> { ["KeyA"] = "你好", ["ExtraKey"] = "多余" });
+
+        Assert.Equal(2, files.Count);
+        var unused = files.Single(f => f.RelativePath == "Keyed/Unused.xml");
+        Assert.Contains("<!-- UNUSED -->", unused.Content);
+        Assert.Contains("<ExtraKey>多余</ExtraKey>", unused.Content);
+    }
+
+    [Fact]
+    public void CleanKeyed_InvalidTemplateIsSkipped()
+    {
+        var files = TranslationFilesCleaner.CleanKeyed(
+            [("Keyed/Broken.xml", "<LanguageData><KeyA>Hello</LanguageData>")],
+            new Dictionary<string, string> { ["KeyA"] = "你好" });
+
+        // 模板解析失败被跳过，但译文仍作为 UNUSED 保留，避免清理时丢数据。
+        var unused = Assert.Single(files);
+        Assert.Equal("Keyed/Unused.xml", unused.RelativePath);
+        Assert.Contains("<KeyA>你好</KeyA>", unused.Content);
+    }
+
     private sealed class FakeProvider(params TypeMetadata[] types) : ITypeMetadataProvider
     {
         private readonly Dictionary<string, TypeMetadata> byName =

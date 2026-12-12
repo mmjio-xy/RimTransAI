@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Xml;
 using System.Xml.Linq;
 
 namespace RimTransAI.Loading;
@@ -137,6 +138,75 @@ public static class TranslationFilesCleaner
         }
 
         return files;
+    }
+
+    /// <summary>
+    /// 官方 `CleanupKeyedTranslations` 的静态移植（只规划、不写盘）：以 English `Keyed` 模板为骨架，
+    /// 重新生成「`<!-- EN: 原文 -->` 注释 + 译文元素」结构；模板里没有的键归入 `Keyed/Unused.xml`。
+    /// 官方按 Mod 目录删除重建 `Keyed/` 并逐个模板文件写回，这里输出相对路径与文件内容，由调用方落盘。
+    /// </summary>
+    public static IReadOnlyList<CleanedTranslationFile> CleanKeyed(
+        IReadOnlyList<(string RelativePath, string TemplateXml)> templates,
+        IReadOnlyDictionary<string, string> translations)
+    {
+        var files = new List<CleanedTranslationFile>();
+        var used = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var (relativePath, templateXml) in templates)
+        {
+            XDocument original;
+            try
+            {
+                original = XDocument.Parse(templateXml, LoadOptions.PreserveWhitespace);
+            }
+            catch (XmlException)
+            {
+                continue;
+            }
+
+            if (original.Root is null) continue;
+            var elements = original.Root.Elements().ToList();
+            var root = new XElement(original.Root.Name);
+
+            foreach (var element in elements)
+            {
+                var key = element.Name.LocalName;
+                var english = element.Value.Trim();
+                used.Add(key);
+                if (english.Length > 0)
+                    root.Add(new XComment(" EN: " + SanitizeComment(english.Replace("\n", "\\n")) + " "));
+
+                var translated = translations.TryGetValue(key, out var value) ? EscapeNewlines(value) : "TODO";
+                root.Add(new XElement(element.Name, translated));
+                root.Add(new XComment("NEWLINE"));
+            }
+
+            files.Add(new CleanedTranslationFile(relativePath, FormatDocument(root)));
+        }
+
+        var unused = translations
+            .Where(pair => !used.Contains(pair.Key) && IsValidElementName(pair.Key))
+            .OrderBy(pair => pair.Key, StringComparer.Ordinal)
+            .ToArray();
+        if (unused.Length > 0)
+        {
+            var root = new XElement("LanguageData");
+            root.Add(new XComment(" UNUSED "));
+            foreach (var (key, text) in unused)
+            {
+                root.Add(new XElement(key, EscapeNewlines(text)));
+            }
+
+            files.Add(new CleanedTranslationFile("Keyed/Unused.xml", FormatDocument(root)));
+        }
+
+        return files;
+    }
+
+    private static string FormatDocument(XElement root)
+    {
+        var document = new XDocument(new XDeclaration("1.0", "utf-8", null), root);
+        return RemoveNewlineComments(document.ToString());
     }
 
     private static string? MatchTranslation(

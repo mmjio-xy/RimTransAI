@@ -23,7 +23,9 @@ public sealed record StaticLoadResult(
     IReadOnlyList<PlannedFolder> Folders,
     IReadOnlyList<TranslationCandidate> Candidates,
     IReadOnlyList<KeyedEntry> Keyed,
-    IReadOnlyList<string> Diagnostics);
+    IReadOnlyList<string> Diagnostics,
+    // 合并后的 `<Defs>` 文档（已应用补丁、继承尚未执行）；供清理工具等下游复用，避免重复收集。
+    XDocument? MergedDefs = null);
 
 /// <summary>按语言载入的现有译文（DefInjected + Keyed），用于导入、对齐与覆盖率回归。</summary>
 public sealed record LanguageLoadResult(
@@ -186,7 +188,8 @@ public static class StaticLoader
             folders,
             candidates.Values.OrderBy(c => c.Key, StringComparer.Ordinal).ToArray(),
             keyed,
-            diagnostics);
+            diagnostics,
+            mergedDocument);
     }
 
     /// <summary>
