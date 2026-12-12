@@ -545,7 +545,7 @@ public partial class MainWindowViewModel : ViewModelBase
         AvailableVersions.Add("全部");
 
         var versions = _allItems
-            .Select(x => string.IsNullOrEmpty(x.Version) ? "根目录" : x.Version)
+            .Select(x => string.IsNullOrEmpty(x.Version) ? "通用" : x.Version)
             .Distinct()
             .OrderBy(x => x);
 
@@ -583,7 +583,7 @@ public partial class MainWindowViewModel : ViewModelBase
             return _allItems;
         }
 
-        var targetVersion = SelectedVersion == "根目录" ? "" : SelectedVersion;
+        var targetVersion = SelectedVersion == "通用" ? "" : SelectedVersion;
         return _allItems.Where(item => item.Version == targetVersion);
     }
 

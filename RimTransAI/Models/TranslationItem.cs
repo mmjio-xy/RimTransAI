@@ -34,6 +34,9 @@ public partial class TranslationItem : ObservableObject
     // 所属版本 (例如 "1.4", "1.5", 空字符串表示根目录/通用版本)
     public string Version { get; set; } = string.Empty;
 
+    // 界面展示值：空版本表示跨版本通用的条目（如根目录 Languages/Keyed）。
+    public string VersionDisplay => string.IsNullOrEmpty(Version) ? "通用" : Version;
+
     // 来源文件路径 (用于最后生成文件时确定输出位置)
     public string FilePath { get; set; } = string.Empty;
 

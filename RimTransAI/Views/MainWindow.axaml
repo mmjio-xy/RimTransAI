@@ -226,7 +226,7 @@
                               BorderBrush="{DynamicResource SemiColorBorder}"
                               Background="{DynamicResource SemiColorBackground0}">
                         <DataGrid.Columns>
-                            <DataGridTextColumn Header="版本" Binding="{Binding Version}" Width="90" IsReadOnly="True" />
+                            <DataGridTextColumn Header="版本" Binding="{Binding VersionDisplay}" Width="90" IsReadOnly="True" />
                             <DataGridTextColumn Header="Key" Binding="{Binding Key}" Width="220" IsReadOnly="True" />
                             <DataGridTextColumn Header="原文" Binding="{Binding OriginalText}" Width="3*" IsReadOnly="True" />
                             <DataGridTemplateColumn Header="译文" Width="3*">

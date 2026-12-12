@@ -43,4 +43,12 @@ public class TranslationItemTests
         item.Version.Should().Be("1.5");
         item.FilePath.Should().Be("Defs/Test.xml");
     }
+
+    [Fact]
+    public void VersionDisplay_ShowsGenericForRootLayer()
+    {
+        // 根层（空版本）条目在界面上显示为“通用”，带版本条目原样显示。
+        new TranslationItem().VersionDisplay.Should().Be("通用");
+        new TranslationItem { Version = "1.7" }.VersionDisplay.Should().Be("1.7");
+    }
 }
