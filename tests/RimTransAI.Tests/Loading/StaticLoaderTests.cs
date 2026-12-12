@@ -1,3 +1,5 @@
+using System.Formats.Tar;
+using System.Text;
 using RimTransAI.Loading;
 using Xunit;
 
@@ -70,6 +72,59 @@ public sealed class StaticLoaderTests
         var item = Assert.Single(result.Candidates, c => c.Key == "ThingDef.T.label");
         Assert.Equal("second", item.Text);
         Assert.Contains(result.Diagnostics, d => d.Contains("键冲突"));
+    }
+
+    [Fact]
+    public void LoadLanguages_ReadsKeyedAndDefInjectedFromLanguageDirectory()
+    {
+        File.WriteAllText(Path.Combine(_root, "Version.txt"), "1.7.4990 rev1069\n");
+        WriteFile("Data/Core/About/About.xml",
+            "<ModMetaData><packageId>Ludeon.RimWorld</packageId></ModMetaData>");
+        WriteFile("Data/Core/Languages/TestLang/Keyed/Misc/Names.xml",
+            "<LanguageData><FactionName>派系</FactionName></LanguageData>");
+        WriteFile("Data/Core/Languages/TestLang/DefInjected/ThingDef/Med.xml",
+            "<LanguageData><Med><label>药</label></Med></LanguageData>");
+        File.WriteAllText(Path.Combine(_root, "ModsConfig.xml"),
+            "<ModsConfigData><activeMods><li>Ludeon.RimWorld</li></activeMods></ModsConfigData>");
+
+        var result = StaticLoader.LoadLanguages(new StaticLoadOptions(_root), "TestLang");
+
+        Assert.Equal("派系", result.Keyed.ByKey["Misc.Names.FactionName"].Text);
+        Assert.Equal("药", result.DefInjected.ByKey["ThingDef.Med.label"].Text);
+    }
+
+    [Fact]
+    public void LoadLanguages_ReadsLanguageTarPackage()
+    {
+        WriteFile("Data/Core/About/About.xml",
+            "<ModMetaData><packageId>Ludeon.RimWorld</packageId></ModMetaData>");
+        WriteTar("Data/Core/Languages/TestLang.tar",
+            ("DefInjected/ThingDef/Med.xml", "<LanguageData><Med><label>药</label></Med></LanguageData>"),
+            ("Keyed/Misc/Names.xml", "<LanguageData><FactionName>派系</FactionName></LanguageData>"));
+        File.WriteAllText(Path.Combine(_root, "ModsConfig.xml"),
+            "<ModsConfigData><activeMods><li>Ludeon.RimWorld</li></activeMods></ModsConfigData>");
+
+        var result = StaticLoader.LoadLanguages(new StaticLoadOptions(_root), "TestLang");
+
+        Assert.Equal("药", result.DefInjected.ByKey["ThingDef.Med.label"].Text);
+        Assert.Equal("派系", result.Keyed.ByKey["Misc.Names.FactionName"].Text);
+    }
+
+    private void WriteTar(string relative, params (string Name, string Content)[] entries)
+    {
+        var path = Path.Combine(_root, relative.Replace('/', Path.DirectorySeparatorChar));
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        using var stream = File.Create(path);
+        using var writer = new TarWriter(stream);
+        foreach (var (name, content) in entries)
+        {
+            var data = new MemoryStream(Encoding.UTF8.GetBytes(content));
+            try
+            {
+                writer.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, name) { DataStream = data });
+            }
+            finally { data.Dispose(); }
+        }
     }
 
     private void WriteFile(string relative, string content)

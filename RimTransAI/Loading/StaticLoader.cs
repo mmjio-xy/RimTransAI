@@ -20,6 +20,13 @@ public sealed record StaticLoadResult(
     IReadOnlyList<TranslationCandidate> Candidates,
     IReadOnlyList<string> Diagnostics);
 
+/// <summary>按语言载入的现有译文（DefInjected + Keyed），用于导入、对齐与覆盖率回归。</summary>
+public sealed record LanguageLoadResult(
+    string Language,
+    DefInjectionTranslationSet DefInjected,
+    KeyedTranslationSet Keyed,
+    IReadOnlyList<string> Diagnostics);
+
 /// <summary>
 /// L1→L4 静态载入流程（§2）：游戏版本/活动 Mod → catalog → LoadFolders 目录 → 文件系统收集 → DefInjected 键提取。
 /// 纯静态、不执行游戏；用于和官方 zh_core 做覆盖率与键路径回归。
@@ -32,18 +39,8 @@ public static class StaticLoader
         ArgumentException.ThrowIfNullOrWhiteSpace(options.GameRoot);
         var root = Path.GetFullPath(options.GameRoot);
         var version = options.GameVersion ?? ReadVersion(root) ?? "1.7";
-        IReadOnlyList<string>? activeOrder = options.ActiveMods is null
-            ? ReadActiveMods(options.ModsConfigPath ?? Path.Combine(root, "ModsConfig.xml"))
-            : null;
-        var active = options.ActiveMods ?? new HashSet<string>(activeOrder!, StringComparer.OrdinalIgnoreCase);
         var diagnostics = new List<string>();
-
-        var mods = DiscoverMods(root, options.LocalModRoots ?? [])
-            .Where(m => active.Count == 0 || active.Contains(m.PackageId))
-            .OrderBy(m => activeOrder is null ? int.MaxValue : IndexOf(activeOrder, m.PackageId))
-            .ThenBy(m => m.PackageId, StringComparer.Ordinal)
-            .ToArray();
-        if (mods.Length == 0) diagnostics.Add("未发现任何含 About/About.xml 的 Mod，或活动列表为空。");
+        var (mods, active, _) = ResolveActiveMods(root, options, diagnostics);
 
         var folders = new List<PlannedFolder>();
         var candidates = new Dictionary<string, TranslationCandidate>(StringComparer.Ordinal);
@@ -70,6 +67,107 @@ public static class StaticLoader
         }
 
         return new StaticLoadResult(version, folders, candidates.Values.OrderBy(c => c.Key, StringComparer.Ordinal).ToArray(), diagnostics);
+    }
+
+    /// <summary>
+    /// 按语言载入活动 Mod（Core → DLC → Mods）的现有译文：`&lt;modRoot&gt;/Languages/&lt;language&gt;` 目录，
+    /// 或游戏自带的 `&lt;language&gt;.tar` / `&lt;language&gt;.zip` 语言包（官方 1.7 语言包以 tar 分发）。
+    /// </summary>
+    public static LanguageLoadResult LoadLanguages(StaticLoadOptions options, string language)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentException.ThrowIfNullOrWhiteSpace(language);
+        var root = Path.GetFullPath(options.GameRoot);
+        var diagnostics = new List<string>();
+        var (mods, _, _) = ResolveActiveMods(root, options, diagnostics);
+
+        var defEntries = new List<TranslatedEntry>();
+        var keyedEntries = new List<KeyedEntry>();
+        var defTexts = new Dictionary<string, string>(StringComparer.Ordinal);
+        var keyedTexts = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        foreach (var mod in mods)
+        foreach (var fileSystem in DiscoverLanguageFileSystems(mod.RootPath, language, diagnostics))
+        {
+            using (fileSystem)
+            {
+                var defSet = DefInjectedLanguageLoader.LoadFromFileSystem(fileSystem, language);
+                diagnostics.AddRange(defSet.Diagnostics);
+                foreach (var entry in defSet.Entries)
+                {
+                    if (defTexts.TryGetValue(entry.Key, out var earlier) &&
+                        !string.Equals(earlier, entry.Text, StringComparison.Ordinal))
+                    {
+                        diagnostics.Add($"DefInjected 键冲突 {entry.Key}: `{entry.Source.RelativePath}` 覆盖了先前条目。");
+                    }
+                    defTexts[entry.Key] = entry.Text;
+                    defEntries.Add(entry);
+                }
+
+                var keyedSet = KeyedLanguageLoader.LoadFromFileSystem(fileSystem, language);
+                diagnostics.AddRange(keyedSet.Diagnostics);
+                foreach (var entry in keyedSet.Entries)
+                {
+                    if (keyedTexts.TryGetValue(entry.Key, out var earlier) &&
+                        !string.Equals(earlier, entry.Text, StringComparison.Ordinal))
+                    {
+                        diagnostics.Add($"Keyed 键冲突 {entry.Key}: `{entry.Source.RelativePath}` 覆盖了先前条目。");
+                    }
+                    keyedTexts[entry.Key] = entry.Text;
+                    keyedEntries.Add(entry);
+                }
+            }
+        }
+
+        return new LanguageLoadResult(
+            language,
+            new DefInjectionTranslationSet(language, defEntries, []),
+            new KeyedTranslationSet(language, keyedEntries, []),
+            diagnostics);
+    }
+
+    private static (ModDescriptor[] Mods, IReadOnlySet<string> Active, IReadOnlyList<string>? ActiveOrder) ResolveActiveMods(
+        string root, StaticLoadOptions options, List<string> diagnostics)
+    {
+        IReadOnlyList<string>? activeOrder = options.ActiveMods is null
+            ? ReadActiveMods(options.ModsConfigPath ?? Path.Combine(root, "ModsConfig.xml"))
+            : null;
+        var active = options.ActiveMods ?? new HashSet<string>(activeOrder!, StringComparer.OrdinalIgnoreCase);
+        var mods = DiscoverMods(root, options.LocalModRoots ?? [])
+            .Where(m => active.Count == 0 || active.Contains(m.PackageId))
+            .OrderBy(m => activeOrder is null ? int.MaxValue : IndexOf(activeOrder, m.PackageId))
+            .ThenBy(m => m.PackageId, StringComparer.Ordinal)
+            .ToArray();
+        if (mods.Length == 0) diagnostics.Add("未发现任何含 About/About.xml 的 Mod，或活动列表为空。");
+        return (mods, active, activeOrder);
+    }
+
+    private static IEnumerable<IResourceFileSystem> DiscoverLanguageFileSystems(string modRoot, string language, List<string> diagnostics)
+    {
+        var languagesDir = Path.Combine(modRoot, "Languages");
+        if (!Directory.Exists(languagesDir)) yield break;
+
+        var languageDir = Path.Combine(languagesDir, language);
+        if (Directory.Exists(languageDir))
+        {
+            yield return new DiskFileSystem(languageDir);
+            yield break;
+        }
+
+        foreach (var candidate in Directory.EnumerateFiles(languagesDir, "*", SearchOption.TopDirectoryOnly))
+        {
+            var extension = Path.GetExtension(candidate);
+            var isTar = string.Equals(extension, ".tar", StringComparison.OrdinalIgnoreCase);
+            var isZip = string.Equals(extension, ".zip", StringComparison.OrdinalIgnoreCase);
+            if (!isTar && !isZip) continue;
+            var stem = Path.GetFileNameWithoutExtension(candidate);
+            if (!string.Equals(stem, language, StringComparison.OrdinalIgnoreCase) &&
+                !stem.StartsWith(language + " ", StringComparison.OrdinalIgnoreCase)) continue;
+            yield return isTar ? new TarFileSystem(candidate) : new ZipFileSystem(candidate);
+            yield break;
+        }
+
+        diagnostics.Add($"{Path.GetFileName(modRoot)}: 语言目录 `Languages/{language}` 或 `Languages/{language}*.tar|zip` 不存在。");
     }
 
     private static string? ReadVersion(string gameRoot)

@@ -26,6 +26,8 @@ public sealed record KeyedTranslationSet(
 /// </summary>
 public static class KeyedLanguageLoader
 {
+    private const string KeyedDirectory = "Keyed";
+
     public static KeyedTranslationSet Load(IEnumerable<string> languageDirectories, string language)
     {
         ArgumentNullException.ThrowIfNull(languageDirectories);
@@ -37,39 +39,65 @@ public static class KeyedLanguageLoader
         foreach (var directory in languageDirectories.Where(d => !string.IsNullOrWhiteSpace(d)))
         {
             var languageDir = Path.GetFullPath(directory);
-            var keyed = Path.Combine(languageDir, "Keyed");
+            var keyed = Path.Combine(languageDir, KeyedDirectory);
             if (!Directory.Exists(keyed))
             {
                 diagnostics.Add($"语言目录缺少 Keyed：`{languageDir}`。");
                 continue;
             }
 
-            foreach (var file in Directory.EnumerateFiles(keyed, "*.xml", SearchOption.AllDirectories)
-                         .Where(f => !Path.GetFileName(f).StartsWith(".", StringComparison.Ordinal))
-                         .OrderBy(f => Path.GetRelativePath(keyed, f), StringComparer.Ordinal))
+            var set = LoadFromFileSystem(new DiskFileSystem(languageDir), language);
+            diagnostics.AddRange(set.Diagnostics);
+            foreach (var entry in set.Entries)
             {
-                var relative = Path.GetRelativePath(keyed, file);
-                var prefix = Path.ChangeExtension(relative, null)!
-                    .Replace(Path.DirectorySeparatorChar, '.').Replace(Path.AltDirectorySeparatorChar, '.');
-                XDocument document;
-                try { document = XDocument.Load(file); }
-                catch (Exception ex)
+                if (texts.TryGetValue(entry.Key, out var earlier) &&
+                    !string.Equals(earlier, entry.Text, StringComparison.Ordinal))
                 {
-                    diagnostics.Add($"无法解析 `{relative}`：{ex.Message}");
-                    continue;
+                    diagnostics.Add($"键冲突 {entry.Key}: `{entry.Source.RelativePath}` 覆盖了先前条目。");
                 }
+                texts[entry.Key] = entry.Text;
+                entries.Add(entry);
+            }
+        }
 
-                foreach (var element in document.Root?.Elements() ?? Enumerable.Empty<XElement>())
-                {
-                    var text = element.Value.Trim();
-                    if (text.Length == 0) continue;
-                    var key = $"{prefix}.{element.Name.LocalName}";
-                    var source = new SourceLocation(Path.GetFileName(languageDir), relative);
-                    if (texts.TryGetValue(key, out var earlier) && !string.Equals(earlier, text, StringComparison.Ordinal))
-                        diagnostics.Add($"键冲突 {key}: `{relative}` 覆盖了先前条目。");
-                    texts[key] = text;
-                    entries.Add(new KeyedEntry(key, text, source));
-                }
+        return new KeyedTranslationSet(language, entries, diagnostics);
+    }
+
+    /// <summary>从任意资源文件系统（磁盘 / zip / tar 的语言目录根）载入 `Keyed/` 树。</summary>
+    public static KeyedTranslationSet LoadFromFileSystem(IResourceFileSystem fileSystem, string language)
+    {
+        ArgumentNullException.ThrowIfNull(fileSystem);
+        ArgumentException.ThrowIfNullOrWhiteSpace(language);
+        var diagnostics = new List<string>();
+        var entries = new List<KeyedEntry>();
+        var prefix = KeyedDirectory + "/";
+
+        foreach (var path in fileSystem.EnumerateFiles()
+                     .Where(p => p.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+                                 && p.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)))
+        {
+            var relative = path[prefix.Length..];
+            var keyPrefix = relative[..^".xml".Length].Replace('/', '.').Replace('\\', '.');
+            XDocument document;
+            try
+            {
+                using var stream = fileSystem.Open(path);
+                document = XDocument.Load(stream);
+            }
+            catch (Exception ex)
+            {
+                diagnostics.Add($"无法解析 `{relative}`：{ex.Message}");
+                continue;
+            }
+
+            foreach (var element in document.Root?.Elements() ?? Enumerable.Empty<XElement>())
+            {
+                var text = element.Value.Trim();
+                if (text.Length == 0) continue;
+                entries.Add(new KeyedEntry(
+                    $"{keyPrefix}.{element.Name.LocalName}",
+                    text,
+                    new SourceLocation(language, relative.Replace('\\', '/'))));
             }
         }
 

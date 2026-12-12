@@ -116,20 +116,67 @@ public static class DefInjectedLanguageLoader
 
             foreach (var element in document.Root?.Elements() ?? Enumerable.Empty<XElement>())
             {
-                var name = element.Name.LocalName;
-                if (string.IsNullOrWhiteSpace(name)) continue;
-                var text = element.Value.Trim();
-                if (text.Length == 0) continue;
-                var key = defType is null ? name : $"{defType}.{name}";
-                var source = new SourceLocation(languageName, relative);
-                if (seen.TryGetValue(key, out var earlier) && !string.Equals(earlier.Text, text, StringComparison.Ordinal))
-                    diagnostics.Add($"键冲突 {key}: `{earlier.Source.RelativePath}` 被 `{relative}` 覆盖。");
-                seen[key] = new TranslSource(text, source);
-                entries.Add(new TranslatedEntry(key, defType, defType is null && !name.Contains('.'), text, source));
+                EmitElement(element, string.Empty, defType, relative, languageName, entries, seen, diagnostics);
             }
         }
 
         return new DefInjectionTranslationSet(language, entries, diagnostics);
+    }
+
+    /// <summary>
+    /// 两种官方结构都支持：扁平键名（`&lt;Gun.label&gt;`，元素名即键余段）与嵌套字段路径
+    /// （`&lt;Gun&gt;&lt;label&gt;`，`li` 按 0 基编号）；带 `TKey` 属性的元素按短键 `defName.TKey` 记录。
+    /// </summary>
+    private static void EmitElement(
+        XElement element,
+        string path,
+        string? defType,
+        string relative,
+        string language,
+        List<TranslatedEntry> entries,
+        Dictionary<string, TranslSource> seen,
+        List<string> diagnostics)
+    {
+        var name = element.Name.LocalName;
+        var tKey = (string?)element.Attribute("TKey");
+        var children = element.Elements()
+            .Where(child => !string.Equals(child.Name.LocalName, "TKey", StringComparison.Ordinal))
+            .ToArray();
+
+        if (children.Length == 0)
+        {
+            var text = element.Value.Trim();
+            if (text.Length == 0) return;
+
+            string key;
+            if (tKey is not null)
+            {
+                var defName = path.Length == 0 ? name : path.Split('.')[0];
+                key = defType is null ? $"{defName}.{tKey}" : $"{defType}.{defName}.{tKey}";
+            }
+            else
+            {
+                var composed = path.Length == 0 ? name : $"{path}.{name}";
+                key = defType is null ? composed : $"{defType}.{composed}";
+            }
+
+            var source = new SourceLocation(language, relative);
+            if (seen.TryGetValue(key, out var earlier) && !string.Equals(earlier.Text, text, StringComparison.Ordinal))
+                diagnostics.Add($"键冲突 {key}: `{earlier.Source.RelativePath}` 被 `{relative}` 覆盖。");
+            seen[key] = new TranslSource(text, source);
+            entries.Add(new TranslatedEntry(key, defType, defType is null && !name.Contains('.'), text, source));
+            return;
+        }
+
+        var next = path.Length == 0 ? name : $"{path}.{name}";
+        var liIndex = 0;
+        foreach (var child in children)
+        {
+            if (string.Equals(child.Name.LocalName, "li", StringComparison.Ordinal))
+                EmitElement(child, $"{next}.{liIndex++}", defType, relative, language, entries, seen, diagnostics);
+            else
+                EmitElement(child, next, defType, relative, language, entries, seen, diagnostics);
+        }
     }
 
     private static IReadOnlyList<string> DiscoverModRoots(string gameRoot, IReadOnlyList<string> extraRoots)
