@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using RimTransAI.Models;
 using RimTransAI.Services;
 
@@ -69,6 +70,38 @@ public static class TranslationCleanupService
         var templates = LoadEnglishKeyedTemplates(gameRoot, diagnostics);
         var files = TranslationFilesCleaner.CleanKeyed(templates, translations);
         return new TranslationCleanupOutcome(true, null, files, languages.Diagnostics.Concat(diagnostics).ToArray());
+    }
+
+    /// <summary>
+    /// 把清理计划落盘到语言目录：先删除计划涉及的顶层目录（`DefInjected/`、`Keyed/`），再写入全部文件。
+    /// 与官方行为一致——清理是「删除重建」而非「就地修改」，因此调用方必须先确认（官方会提示禁用 Mod / 解包）。
+    /// </summary>
+    public static IReadOnlyList<string> Apply(TranslationCleanupOutcome plan, string languageRoot)
+    {
+        if (!plan.Success)
+            throw new InvalidOperationException(plan.FailureReason ?? "清理计划未成功，拒绝落盘。");
+        if (string.IsNullOrWhiteSpace(languageRoot) || !Directory.Exists(languageRoot))
+            throw new DirectoryNotFoundException($"语言目录不存在：{languageRoot}");
+
+        foreach (var topDirectory in plan.Files
+                     .Select(file => file.RelativePath.Split('/')[0])
+                     .Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            var target = Path.Combine(languageRoot, topDirectory);
+            if (Directory.Exists(target)) Directory.Delete(target, recursive: true);
+        }
+
+        var written = new List<string>();
+        var utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        foreach (var file in plan.Files)
+        {
+            var target = Path.Combine(languageRoot, file.RelativePath.Replace('/', Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.WriteAllText(target, file.Content, utf8);
+            written.Add(target);
+        }
+
+        return written;
     }
 
     private static bool TryResolve(AppConfig config, out string gameRoot, out string assemblyPath, out string? failure)
