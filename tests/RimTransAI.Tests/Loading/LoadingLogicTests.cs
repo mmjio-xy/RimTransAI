@@ -51,12 +51,14 @@ public sealed class LoadingLogicTests
     }
 
     [Fact]
-    public void PatchEngine_RecordsUnknownOperationAsPatchMayAdd()
+    public void PatchEngine_UnknownOperationProducesDiagnostic()
     {
-        var doc = UnifiedDocument.Merge([]);
-        var result = new PatchEngine().Apply(doc, [XElement.Parse("<MyCustomOp/>")]);
-        Assert.Equal("MyCustomOp", Assert.Single(result.UnknownOperations));
-        Assert.Contains(result.Marks, m => m.Kind == OverReportKind.PatchMayAdd);
+        var doc = XDocument.Parse("<Defs><ThingDef><label>Text</label></ThingDef></Defs>");
+        var diagnostics = new List<string>();
+        var patch = XElement.Parse("<Patch><MyCustomOp><xpath>Defs/ThingDef</xpath></MyCustomOp></Patch>");
+        var applied = PatchEngine.Apply(doc, [patch], ["x.mod"], diagnostics);
+        Assert.Equal(0, applied);
+        Assert.Contains(diagnostics, d => d.Contains("补丁操作失败"));
     }
 
     [Fact]

@@ -146,22 +146,6 @@ public sealed class XmlCollector
     }
 }
 
-public sealed record PatchResult(IReadOnlyList<XElement> Nodes, IReadOnlyList<OverReport> Marks, IReadOnlyList<string> UnknownOperations);
-public sealed class PatchEngine
-{
-    private static readonly HashSet<string> Known = new(StringComparer.Ordinal)
-        { "Patch", "Operation", "Add", "Insert", "Remove", "Replace", "Set", "Attribute", "Conditional", "Sequence", "FindMod", "Test" };
-    public PatchResult Apply(UnifiedDocument document, IEnumerable<XElement> operations)
-    {
-        ArgumentNullException.ThrowIfNull(document);
-        ArgumentNullException.ThrowIfNull(operations);
-        var nodes = document.Nodes.Select(n => new XElement(n.Element)).ToList();
-        var unknown = operations.Where(o => !Known.Contains(o.Name.LocalName)).Select(o => o.Name.LocalName).Distinct(StringComparer.Ordinal).ToArray();
-        var marks = unknown.Length == 0 ? Array.Empty<OverReport>() : new[] { new OverReport(OverReportKind.PatchMayAdd, string.Join(",", unknown)) };
-        return new PatchResult(nodes, marks, unknown);
-    }
-}
-
 public sealed record InheritanceResult(IReadOnlyList<XElement> Expanded, IReadOnlyList<string> Cycles, IReadOnlyDictionary<XElement, IReadOnlyList<OverReport>> Marks);
 public sealed class Inheritance
 {

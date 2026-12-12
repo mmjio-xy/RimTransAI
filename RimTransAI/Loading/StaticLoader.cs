@@ -45,7 +45,8 @@ public static class StaticLoader
         var (mods, active, _) = ResolveActiveMods(root, options, diagnostics);
 
         var folders = new List<PlannedFolder>();
-        var inputs = new List<InheritanceInput>();
+        var collected = new List<(CollectedXml Xml, int ModOrder)>();
+        var patches = new List<(XElement Root, int ModOrder, XmlSource Source)>();
         var keyed = new List<KeyedEntry>();
         var keyedTexts = new Dictionary<string, string>(StringComparer.Ordinal);
         var modOrder = 0;
@@ -56,8 +57,31 @@ public static class StaticLoader
                 folders.Add(folder);
                 using var fs = new DiskFileSystem(folder.FullPath);
                 var prefix = folder.RelativePath == "." ? string.Empty : folder.RelativePath;
-                foreach (var collected in new XmlCollector().CollectFromFileSystem(fs, mod.PackageId, prefix))
-                    inputs.Add(new InheritanceInput(collected, modOrder));
+                foreach (var item in new XmlCollector().CollectFromFileSystem(fs, mod.PackageId, prefix))
+                    collected.Add((item, modOrder));
+            }
+
+            // §2.4：官方 LoadPatches 读取 `<modRoot>/Patches/**/*.xml`，按路径排序后依次应用。
+            var patchDir = Path.Combine(mod.RootPath, "Patches");
+            if (Directory.Exists(patchDir))
+            {
+                foreach (var patchPath in Directory.EnumerateFiles(patchDir, "*.xml", SearchOption.AllDirectories)
+                             .OrderBy(p => p, StringComparer.Ordinal))
+                {
+                    try
+                    {
+                        var document = XDocument.Load(patchPath);
+                        if (document.Root is not null)
+                        {
+                            patches.Add((document.Root, modOrder,
+                                new XmlSource(mod.PackageId, LoadingKey.Normalize(Path.GetRelativePath(mod.RootPath, patchPath)), patchPath)));
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        diagnostics.Add($"{mod.PackageId}: 补丁文件 `{Path.GetFileName(patchPath)}` 解析失败：{ex.Message}");
+                    }
+                }
             }
 
             // §8.3：Keyed 源 = `<modRoot>/Languages/<源语言>/Keyed/**`（官方 GetLanguageFolderPath），
@@ -82,7 +106,42 @@ public static class StaticLoader
             modOrder++;
         }
 
+        // §2.4：CombineIntoUnifiedXML + ApplyPatches——把所有 def 合并进统一 Defs 文档后按加载顺序应用补丁。
+        var mergedRoot = new XElement("Defs");
+        var ownership = new Dictionary<XElement, (CollectedXml Xml, int ModOrder)>();
+        foreach (var (xml, order) in collected)
+        foreach (var element in xml.Document.Root?.Elements() ?? [])
+        {
+            var clone = new XElement(element);
+            mergedRoot.Add(clone);
+            ownership[clone] = (xml, order);
+        }
+
+        var mergedDocument = new XDocument(mergedRoot);
+        var activeNames = mods.Select(m => m.PackageId).ToArray();
+        foreach (var (patchRoot, order, source) in patches)
+        {
+            var before = mergedRoot.Elements().ToHashSet();
+            PatchEngine.Apply(mergedDocument, [patchRoot], activeNames, diagnostics);
+            foreach (var element in mergedRoot.Elements().Where(e => !before.Contains(e)))
+            {
+                ownership[element] = (new CollectedXml(source, new XDocument(new XElement("Defs")), []), order);
+            }
+        }
+
         // §2.5：先做 ParentName 继承合并，再按合并后的 def 形状提取键。
+        var inputs = new List<InheritanceInput>();
+        foreach (var element in mergedRoot.Elements())
+        {
+            if (!ownership.TryGetValue(element, out var owner))
+            {
+                diagnostics.Add($"补丁新增的 def `{element.Name.LocalName}` 缺少来源记录，已跳过。");
+                continue;
+            }
+            var document = new XDocument(new XElement("Defs", new XElement(element)));
+            inputs.Add(new InheritanceInput(new CollectedXml(owner.Xml.Source, document, owner.Xml.Marks), owner.ModOrder));
+        }
+
         var inherited = DefInheritance.Apply(inputs, diagnostics);
         var candidates = new Dictionary<string, TranslationCandidate>(StringComparer.Ordinal);
         foreach (var def in inherited)

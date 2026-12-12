@@ -199,6 +199,34 @@ public sealed class StaticLoaderTests
         Assert.Contains(result.Keyed, k => k.Key == "Tip" && k.Text == "line1\nline2");
     }
 
+    [Fact]
+    public void Load_AppliesPatchesBeforeInheritance()
+    {
+        File.WriteAllText(Path.Combine(_root, "Version.txt"), "1.7.4990 rev1069\n");
+        WriteFile("Data/Core/About/About.xml",
+            "<ModMetaData><packageId>Ludeon.RimWorld</packageId></ModMetaData>");
+        WriteFile("Data/Core/Defs/Things.xml", """
+            <Defs>
+              <ThingDef Name="Base" Abstract="True"><label>base label</label></ThingDef>
+              <ThingDef Name="Child" ParentName="Base"><defName>Child</defName><description>child</description></ThingDef>
+            </Defs>
+            """);
+        WriteFile("Data/Core/Patches/Fix.xml", """
+            <Patch>
+              <Operation Class="PatchOperationReplace">
+                <xpath>Defs/ThingDef[defName="Child"]/description</xpath>
+                <value><description>patched</description></value>
+              </Operation>
+            </Patch>
+            """);
+        File.WriteAllText(Path.Combine(_root, "ModsConfig.xml"),
+            "<ModsConfigData><activeMods><li>Ludeon.RimWorld</li></activeMods></ModsConfigData>");
+
+        var result = StaticLoader.Load(new StaticLoadOptions(_root));
+
+        Assert.Contains(result.Candidates, c => c.Key == "ThingDef.Child.description" && c.Text == "patched");
+    }
+
     private void WriteTar(string relative, params (string Name, string Content)[] entries)
     {
         var path = Path.Combine(_root, relative.Replace('/', Path.DirectorySeparatorChar));
