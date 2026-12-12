@@ -90,6 +90,29 @@ public sealed class LanguageResolverTests
     [Fact]
     public void IsEnglish_MatchesCaseInsensitively() => Assert.True(LanguageResolver.IsEnglish("english"));
 
+    [Fact]
+    public void OrderCandidates_PutsRequestedFirstAndEnglishLast()
+    {
+        var ordered = LanguageResolver.OrderCandidates(
+            "ChineseSimplified",
+            ["Spanish", "English", "ChineseTraditional", "ChineseSimplified"]);
+        Assert.Equal(["ChineseSimplified", "ChineseTraditional", "Spanish", "English"], ordered);
+    }
+
+    [Fact]
+    public void OrderCandidates_DeduplicatesCaseInsensitively()
+    {
+        var ordered = LanguageResolver.OrderCandidates("ChineseSimplified", ["chinesesimplified", "English"]);
+        Assert.Equal(["ChineseSimplified", "English"], ordered);
+    }
+
+    [Fact]
+    public void OrderCandidates_KeepsRequestedWhenNotInstalled()
+    {
+        var ordered = LanguageResolver.OrderCandidates("Korean", ["English", "Spanish"]);
+        Assert.Equal(["Korean", "Spanish", "English"], ordered);
+    }
+
     public LanguageResolverTests() { }
     ~LanguageResolverTests() { try { if (Directory.Exists(_root)) Directory.Delete(_root, true); } catch { } }
 }

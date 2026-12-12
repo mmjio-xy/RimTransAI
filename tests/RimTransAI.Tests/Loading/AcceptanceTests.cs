@@ -52,6 +52,10 @@ public sealed class AcceptanceTests
         Assert.Contains(expected, k => k.EndsWith(".stages.anesthetic_wooziness.label", StringComparison.Ordinal));
         Assert.Contains(candidates, k => k.EndsWith(".stages.anesthetic_wooziness.label", StringComparison.Ordinal));
         Assert.Contains(candidates, k => k.EndsWith(".rulesStrings.0", StringComparison.Ordinal));
+
+        // SlateRef 深引用：QuestScriptDef 的 TKey 节点 → `TKey.slateRef`，与官方导出器一致。\r\n        var slateSamples = candidates.Where(k => k.Contains("slateRef", StringComparison.Ordinal)).Take(3).ToArray();\r\n        Assert.True(candidates.Any(k => k.EndsWith("LetterLabelQuestExpired.slateRef", StringComparison.Ordinal)), string.Join(" | ", slateSamples));
+
+        // 句柄路径（§8）：列表元素在 XML 无翻译句柄时回退数字索引，有句柄时用规范化句柄。\r\n        Assert.Contains(candidates, k => k.Contains(".parts.", StringComparison.Ordinal) && k.EndsWith(".customLabel", StringComparison.Ordinal));
     }
 
     /// <summary>官方两代导出器键格式归一化（与 .local/loaderprobe 的 NormalizeLegacyKey 一致）。</summary>
@@ -115,3 +119,5 @@ public sealed class AcceptanceTests
         }
     }
 }
+
+

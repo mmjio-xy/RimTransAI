@@ -42,4 +42,30 @@ public static class LanguageResolver
 
     /// <summary>目标语言是英语时没有 Languages 文件夹，即“英语永远完整”。</summary>
     public static bool IsEnglish(string language) => string.Equals(language, "English", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 复现官方已安装语言的顺序（§7.2 的近似实现）：目标语言优先，其余按文件夹名排序
+    /// （官方 `languages.SortBy(l => l.folderName)`），English 作为兜底排在最后。
+    /// </summary>
+    public static IReadOnlyList<string> OrderCandidates(string requested, IEnumerable<string> installed)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(requested);
+        ArgumentNullException.ThrowIfNull(installed);
+
+        var result = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        void Add(string language)
+        {
+            if (!string.IsNullOrWhiteSpace(language) && seen.Add(language))
+                result.Add(language);
+        }
+
+        Add(requested);
+        foreach (var language in installed.Where(x => !IsEnglish(x)).OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
+            Add(language);
+        if (installed.Any(IsEnglish))
+            Add("English");
+
+        return result;
+    }
 }
