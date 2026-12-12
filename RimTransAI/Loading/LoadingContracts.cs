@@ -296,3 +296,32 @@ public sealed class DirectXmlDeserializer : IDirectXmlDeserializer
 {
     public object Deserialize(XElement element, Type targetType) => throw new NotImplementedException("游戏字段映射需在 M4 引入版本化 Cecil 契约后实现。");
 }
+
+/// <summary>§3.3 通道状态：Complete=实现且全部成功；EmptySuccess=成功但确实为空（不补）；Partial=部分实现；Failed=实现但不可用（坏 XML/缺依赖）。</summary>
+public enum ChannelState
+{
+    Complete,
+    EmptySuccess,
+    Partial,
+    Failed,
+}
+
+/// <summary>单个通道（DefInjected/Backstories/Strings/FileType/Discover）的结果；空成功不得伪装成失败，失败不得伪装成成功。</summary>
+public sealed record ChannelResult<T>(
+    ChannelState State,
+    IReadOnlyList<T> Entries,
+    IReadOnlyList<string> Diagnostics,
+    IReadOnlyList<AssetRef> Assets)
+{
+    public static ChannelResult<T> Complete(IReadOnlyList<T> entries) =>
+        new(ChannelState.Complete, entries, Array.Empty<string>(), Array.Empty<AssetRef>());
+
+    public static ChannelResult<T> Empty() =>
+        new(ChannelState.EmptySuccess, Array.Empty<T>(), Array.Empty<string>(), Array.Empty<AssetRef>());
+
+    public static ChannelResult<T> Partial(IReadOnlyList<T> entries, params string[] diagnostics) =>
+        new(ChannelState.Partial, entries, diagnostics, Array.Empty<AssetRef>());
+
+    public static ChannelResult<T> Failed(params string[] diagnostics) =>
+        new(ChannelState.Failed, Array.Empty<T>(), diagnostics, Array.Empty<AssetRef>());
+}

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using Mono.Cecil;
 
 namespace RimTransAI.Loading;
@@ -78,6 +79,54 @@ public interface ITypeMetadataProvider
     TypeMetadata? Find(string typeName);
 }
 
+/// <summary>参与字段模型构建的程序集（顺序即解析优先级）及其内容指纹。</summary>
+public sealed record AssemblyAsset(string Path, long Length, DateTime LastWriteUtc, string Sha256)
+{
+    /// <summary>按内容读取一个程序集资产；路径不存在时抛 <see cref="FileNotFoundException"/>。</summary>
+    public static AssemblyAsset FromFile(string path)
+    {
+        var info = new FileInfo(path);
+        if (!info.Exists) throw new FileNotFoundException("程序集不存在", path);
+        using var stream = info.OpenRead();
+        var hash = Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
+        return new AssemblyAsset(info.FullName, info.Length, info.LastWriteTimeUtc, hash);
+    }
+}
+
+/// <summary>
+/// §3.3 多程序集字段模型索引：把游戏与 Mod DLL 放进同一份不可变索引，
+/// 按全名/短名解析类型，基类跨程序集，缺依赖、重复全名均记录诊断。
+/// 生命周期由调用方持有；索引不缓存可变状态（构建后只读）。
+/// </summary>
+public sealed class MetadataIndex : ITypeMetadataProvider, IDisposable
+{
+    private readonly CecilTypeMetadataProvider provider;
+
+    private MetadataIndex(CecilTypeMetadataProvider provider, IReadOnlyList<AssemblyAsset> assets, IReadOnlyList<string> diagnostics)
+    {
+        this.provider = provider;
+        Assets = assets;
+        Diagnostics = diagnostics;
+    }
+
+    /// <summary>按给定顺序构建索引；没有可用程序集时抛 <see cref="ArgumentException"/>。</summary>
+    public static MetadataIndex Build(IReadOnlyList<AssemblyAsset> assets, List<string>? diagnostics = null)
+    {
+        ArgumentNullException.ThrowIfNull(assets);
+        var owned = new List<string>(diagnostics ?? new List<string>());
+        var paths = assets.Select(a => a.Path).ToArray();
+        var provider = CecilTypeMetadataProvider.FromAssemblyPaths(paths, owned);
+        return new MetadataIndex(provider, assets.ToArray(), owned);
+    }
+
+    public IReadOnlyList<AssemblyAsset> Assets { get; }
+    public IReadOnlyList<string> Diagnostics { get; }
+
+    public TypeMetadata? Find(string typeName) => provider.Find(typeName);
+
+    public void Dispose() => provider.Dispose();
+}
+
 /// <summary>
 /// 用 Cecil 读取游戏的托管程序集（Assembly-CSharp.dll 等），构建 §8.2 所需字段模型。
 /// 不执行游戏代码、不依赖 Unity；找不到类型/字段时返回 null，由调用方回退。
@@ -97,24 +146,36 @@ public sealed class CecilTypeMetadataProvider : ITypeMetadataProvider, IDisposab
     private readonly List<AssemblyDefinition> assemblies = new();
     private readonly Dictionary<string, TypeDefinition> typeDefinitions = new(StringComparer.Ordinal);
     private readonly Dictionary<string, TypeMetadata?> cache = new(StringComparer.Ordinal);
+    private readonly List<string>? diagnostics;
+    private int duplicateTypeNames;
 
-    private CecilTypeMetadataProvider(IEnumerable<AssemblyDefinition> loaded)
+    private CecilTypeMetadataProvider(IEnumerable<AssemblyDefinition> loaded, List<string>? diagnostics)
     {
+        this.diagnostics = diagnostics;
         foreach (var assembly in loaded)
         {
             assemblies.Add(assembly);
             foreach (var type in assembly.MainModule.Types) Index(type);
         }
+        ReportMissingDependencies(diagnostics);
     }
 
-    public static CecilTypeMetadataProvider FromAssemblyPaths(IEnumerable<string> assemblyPaths)
+    public static CecilTypeMetadataProvider FromAssemblyPaths(IEnumerable<string> assemblyPaths, List<string>? diagnostics = null)
     {
-        var loaded = assemblyPaths
-            .Where(File.Exists)
-            .Select(path => AssemblyDefinition.ReadAssembly(path))
-            .ToArray();
-        if (loaded.Length == 0) throw new ArgumentException("未找到可读取的程序集", nameof(assemblyPaths));
-        return new CecilTypeMetadataProvider(loaded);
+        var loaded = new List<AssemblyDefinition>();
+        foreach (var path in assemblyPaths.Where(File.Exists))
+        {
+            try
+            {
+                loaded.Add(AssemblyDefinition.ReadAssembly(path));
+            }
+            catch (BadImageFormatException ex)
+            {
+                diagnostics?.Add($"程序集格式无效，已跳过：{path}（{ex.Message}）");
+            }
+        }
+        if (loaded.Count == 0) throw new ArgumentException("未找到可读取的程序集", nameof(assemblyPaths));
+        return new CecilTypeMetadataProvider(loaded, diagnostics);
     }
 
     public static CecilTypeMetadataProvider FromAssemblyPath(string assemblyPath) => FromAssemblyPaths([assemblyPath]);
@@ -136,10 +197,38 @@ public sealed class CecilTypeMetadataProvider : ITypeMetadataProvider, IDisposab
 
     private void Index(TypeDefinition type)
     {
-        typeDefinitions.TryAdd(type.FullName, type);
+        if (!typeDefinitions.TryAdd(type.FullName, type))
+        {
+            // 多程序集合并时同一全名重复：保留先加载者，并记录歧义（不静默覆盖）。
+            if (duplicateTypeNames++ < 20)
+            {
+                diagnostics?.Add($"类型全名重复：{type.FullName}（保留先加载者）");
+            }
+            return;
+        }
         if (type.HasNestedTypes)
         {
             foreach (var nested in type.NestedTypes) Index(nested);
+        }
+    }
+
+    /// <summary>索引完成后统一检查基类是否可解析（缺依赖程序集时给出诊断，而不是运行期抛异常）。</summary>
+    private void ReportMissingDependencies(List<string>? diagnostics)
+    {
+        if (diagnostics is null) return;
+        var reported = 0;
+        foreach (var type in typeDefinitions.Values)
+        {
+            var baseType = type.BaseType;
+            if (baseType is null) continue;
+            if (baseType.FullName.StartsWith("System.", StringComparison.Ordinal)) continue;
+            if (Resolve(baseType) is not null) continue;
+            diagnostics.Add($"类型 {type.FullName} 的基类 {baseType.FullName} 未解析（缺依赖程序集）");
+            if (++reported >= 20)
+            {
+                diagnostics.Add("……更多未解析基类已省略");
+                break;
+            }
         }
     }
 

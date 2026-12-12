@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using RimTransAI.Loading;
 using RimTransAI.Models;
 
@@ -106,8 +107,8 @@ public sealed class StaticScanService
         return new StaticScanResult(items, result.Diagnostics, result.GameVersion, result.Folders.Count);
     }
 
-    private static readonly ConcurrentDictionary<string, (DateTime LastWriteUtc, long Length, CecilTypeMetadataProvider Provider)>
-        MetadataCache = new(StringComparer.OrdinalIgnoreCase);
+    private const int MaxCachedIndexes = 8;
+    private static readonly ConcurrentDictionary<string, Lazy<MetadataIndex>> IndexCache = new(StringComparer.Ordinal);
 
     /// <summary>
     /// 主扫描流程入口：以用户配置的 Assembly-CSharp.dll 构建 Cecil 元数据，按“单 Mod 模式”
@@ -127,10 +128,13 @@ public sealed class StaticScanService
         if (gameRoot is null)
             return (null, $"无法从程序集路径推导游戏根目录：{assemblyPath}");
 
-        CecilTypeMetadataProvider metadata;
+        var version = ReadGameVersion(gameRoot);
+        MetadataIndex metadata;
         try
         {
-            metadata = GetOrCreateMetadata(assemblyPath);
+            var assets = new List<AssemblyAsset> { AssemblyAsset.FromFile(assemblyPath) };
+            assets.AddRange(DiscoverModAssemblies(modPath, version));
+            metadata = GetOrCreateIndex(assets);
         }
         catch (Exception ex)
         {
@@ -208,17 +212,83 @@ public sealed class StaticScanService
         return null;
     }
 
-    private static CecilTypeMetadataProvider GetOrCreateMetadata(string assemblyPath)
+    /// <summary>游戏版本号：取 Version.txt 首个空白前的文本（形如 "1.7.4990"）；文件缺失时回退 1.7。</summary>
+    private static string ReadGameVersion(string gameRoot)
     {
-        var info = new FileInfo(assemblyPath);
-        if (MetadataCache.TryGetValue(assemblyPath, out var cached) &&
-            cached.LastWriteUtc == info.LastWriteTimeUtc && cached.Length == info.Length)
+        try
         {
-            return cached.Provider;
+            var path = Path.Combine(gameRoot, "Version.txt");
+            if (!File.Exists(path)) return "1.7";
+            var text = File.ReadAllText(path).Trim();
+            var token = text.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+            return string.IsNullOrWhiteSpace(token) ? "1.7" : token;
         }
+        catch (IOException)
+        {
+            return "1.7";
+        }
+    }
 
-        var provider = CecilTypeMetadataProvider.FromAssemblyPath(assemblyPath);
-        MetadataCache[assemblyPath] = (info.LastWriteTimeUtc, info.Length, provider);
-        return provider;
+    /// <summary>目标 Mod 选中层的程序集（按层序、文件名排序），供与游戏程序集合并建立字段模型。</summary>
+    private static IReadOnlyList<AssemblyAsset> DiscoverModAssemblies(string modRoot, string version)
+    {
+        var assets = new List<AssemblyAsset>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var layer in LoadFolders.SelectGroup(modRoot, version).Layers)
+        {
+            var directory = Path.GetFullPath(Path.Combine(modRoot, layer));
+            var assembliesDir = Path.Combine(directory, "Assemblies");
+            if (!Directory.Exists(assembliesDir)) continue;
+            foreach (var dll in Directory.EnumerateFiles(assembliesDir, "*.dll", SearchOption.TopDirectoryOnly)
+                         .OrderBy(Path.GetFileName, StringComparer.Ordinal))
+            {
+                if (!seen.Add(dll)) continue;
+                try
+                {
+                    assets.Add(AssemblyAsset.FromFile(dll));
+                }
+                catch (IOException)
+                {
+                    // 读取失败的 DLL 不阻断整次扫描，由元数据诊断报告。
+                }
+            }
+        }
+        return assets;
+    }
+
+    /// <summary>
+    /// §3.3 有界索引缓存：指纹 = 有序程序集路径 + 内容哈希 + 长度 + 修改时间。
+    /// 同字节输入复用同一索引；构建失败移除该条目（Lazy 只执行一次并缓存异常）。
+    /// 不暴露内部 Cecil 对象；容量超限时逐出并 Dispose 旧索引。
+    /// </summary>
+    public static MetadataIndex GetOrCreateIndex(IReadOnlyList<AssemblyAsset> assets)
+    {
+        ArgumentNullException.ThrowIfNull(assets);
+        if (assets.Count == 0) throw new ArgumentException("没有可用于建立字段模型的程序集", nameof(assets));
+        var key = string.Join("|", assets.Select(asset =>
+            $"{asset.Path}|{asset.Sha256}|{asset.Length}|{asset.LastWriteUtc.Ticks}"));
+        var lazy = IndexCache.GetOrAdd(key, _ => new Lazy<MetadataIndex>(
+            () => MetadataIndex.Build(assets),
+            LazyThreadSafetyMode.ExecutionAndPublication));
+        TrimIndexCache();
+        try
+        {
+            return lazy.Value;
+        }
+        catch
+        {
+            IndexCache.TryRemove(key, out _);
+            throw;
+        }
+    }
+
+    private static void TrimIndexCache()
+    {
+        while (IndexCache.Count > MaxCachedIndexes)
+        {
+            var oldest = IndexCache.Keys.FirstOrDefault();
+            if (oldest is null || !IndexCache.TryRemove(oldest, out var removed)) break;
+            if (removed.IsValueCreated) removed.Value.Dispose();
+        }
     }
 }
