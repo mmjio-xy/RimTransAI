@@ -125,7 +125,7 @@ public class WriteProjectionTests
     public void UnknownType_InvalidName_EmptyValue_AreRefused()
     {
         var noType = new TranslationBinding(
-            TargetId.ForDef(TranslationChannel.DefInjected, null, "Gun", FieldPath.Parse("Gun.label")),
+            TargetId.ForDef(TranslationChannel.DefInjected, null!, "Gun", FieldPath.Parse("Gun.label")),
             new KeyForms("Gun.label"),
             new AssetRef("pkg", "1.7", "1.7/Defs/Guns.xml", "1.7/Defs/Guns.xml"),
             new OutputRef("pkg", "1.7", "zh", string.Empty),

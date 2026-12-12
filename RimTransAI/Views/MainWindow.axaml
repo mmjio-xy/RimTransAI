@@ -15,7 +15,7 @@
         MinWidth="1100"
         MinHeight="620"
         Icon="avares://RimTransAI/Assets/RimTrans.ico"
-        SystemDecorations="None"
+        WindowDecorations="None"
         Background="{DynamicResource SemiColorBackground0}">
 
     <Window.Resources>

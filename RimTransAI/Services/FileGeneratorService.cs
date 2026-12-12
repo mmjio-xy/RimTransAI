@@ -41,16 +41,17 @@ public class FileGeneratorService
     private static void ThrowInPlaceGenerationDisabled() =>
         throw new NotSupportedException(
             "原位生成写入已禁用：旧 FileGeneratorService 会直接改写 Mod 语言目录、删除排除文件，且失败时可能留下空文档。" +
-            "请等待 B11 的隔离生成（全新目录）+ 独立回读 + 无覆盖发布流程；当前仅可扫描与导出翻译表。");
+            "隔离生成（全新目录）+ 独立回读 + 无覆盖发布的写流程尚未接入；当前仅可扫描与导出翻译表。");
 
     /// <summary>
-    /// 保存翻译结果到文件，并附带原文注释
+    /// 旧原位写入入口（B01 安全封口）：调用即抛 <see cref="NotSupportedException"/>，保留签名用于兼容与告警测试。
     /// </summary>
-    [Obsolete("原位生成写入已禁用（B01 安全封口）；请等待 B11 的隔离生成与独立回读流程。", error: false)]
     public int GenerateFiles(string modRootPath, string targetLang, IEnumerable<TranslationItem> items) =>
         GenerateFilesDetailed(modRootPath, targetLang, items).SuccessfulFileCount;
 
-    [Obsolete("原位生成写入已禁用（B01 安全封口）；请等待 B11 的隔离生成与独立回读流程。", error: false)]
+    /// <summary>
+    /// 旧原位写入入口（B01 安全封口）：调用即抛 <see cref="NotSupportedException"/>，零写入。
+    /// </summary>
     public FileGenerationResult GenerateFilesDetailed(
         string modRootPath,
         string targetLang,

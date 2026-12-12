@@ -5,7 +5,7 @@ using Xunit;
 
 namespace RimTransAI.Tests.Loading;
 
-public sealed class LanguageSourceDiscoveryTests
+public sealed class LanguageSourceDiscoveryTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "rtai-langsrc-" + Guid.NewGuid().ToString("N"));
 

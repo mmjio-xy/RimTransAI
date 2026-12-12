@@ -59,6 +59,6 @@ public sealed class ChannelMergerTests
         Assert.Equal("A.label", items[0].Key);
         Assert.Contains(diagnostics, d => d.Contains("About.xml 缺失或不可读"));
         Assert.Contains(diagnostics, d => d.Contains("回退通道失败"));
-        Assert.Empty(items.Where(i => i.Markers.Contains(ChannelMerger.LegacyFallbackMarker)));
+        Assert.DoesNotContain(items, i => i.Markers.Contains(ChannelMerger.LegacyFallbackMarker));
     }
 }

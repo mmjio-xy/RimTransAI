@@ -15,7 +15,7 @@
         MinWidth="760"
         MinHeight="520"
         ShowInTaskbar="False"
-        SystemDecorations="BorderOnly"
+        WindowDecorations="BorderOnly"
         Background="{DynamicResource SemiColorBackground0}">
 
     <Window.Styles>

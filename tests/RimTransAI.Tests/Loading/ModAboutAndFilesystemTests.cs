@@ -7,7 +7,7 @@ using Xunit;
 
 namespace RimTransAI.Tests.Loading;
 
-public sealed class ModAboutTests
+public sealed class ModAboutTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "rtai-about-" + Guid.NewGuid().ToString("N"));
 
@@ -67,7 +67,7 @@ public sealed class ModAboutTests
     public void Dispose() { try { Directory.Delete(_root, true); } catch { } }
 }
 
-public sealed class ResourceFileSystemTests
+public sealed class ResourceFileSystemTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "rtai-fs-" + Guid.NewGuid().ToString("N"));
 

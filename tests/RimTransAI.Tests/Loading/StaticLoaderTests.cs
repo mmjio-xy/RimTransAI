@@ -5,7 +5,7 @@ using Xunit;
 
 namespace RimTransAI.Tests.Loading;
 
-public sealed class StaticLoaderTests
+public sealed class StaticLoaderTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "rtai-loader-" + Guid.NewGuid().ToString("N"));
 

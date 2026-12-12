@@ -32,6 +32,7 @@ public static class DefInjectionApplier
         if (defs.Root is null) return new XDocument(defs);
 
         var clone = new XDocument(defs);
+        if (clone.Root is null) return clone;
         var extractor = new FieldPathExtractor(metadata);
         foreach (var def in clone.Root.Elements())
         {

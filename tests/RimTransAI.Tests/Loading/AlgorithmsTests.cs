@@ -20,7 +20,9 @@ public sealed class LoadFoldersTests
     {
         // 官方 1.7 的 FirstAssetPackVersion = 1.7：v1.5/v1.6 在 1.7 下不再加载。
         var doc = Doc("<loadFolders><v1.5><li>1.5</li></v1.5><v1.6><li>1.6</li></v1.6><v1.9><li>1.9</li></v1.9></loadFolders>");
-        Assert.Empty(LoadFolders.SelectVersionList(doc, "1.7.4990"));
+        var belowFloor = LoadFolders.SelectVersionList(doc, "1.7.4990");
+        Assert.NotNull(belowFloor);
+        Assert.Empty(belowFloor);
     }
 
     [Fact]
@@ -44,8 +46,10 @@ public sealed class LoadFoldersTests
         Assert.Null(LoadFolders.SelectVersionList(Doc("<loadFolders/>"), "1.7.4990"));
         // 严格模式：给出明确的活动 Mod 集合（空）时，未满足 IfModActive 的版本组被跳过。
         var none = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        Assert.Empty(LoadFolders.SelectVersionList(
-            Doc("<loadFolders><v1.7 IfModActive=\"never\"><li>1.7</li></v1.7></loadFolders>"), "1.7.4990", none));
+        var skipped = LoadFolders.SelectVersionList(
+            Doc("<loadFolders><v1.7 IfModActive=\"never\"><li>1.7</li></v1.7></loadFolders>"), "1.7.4990", none);
+        Assert.NotNull(skipped);
+        Assert.Empty(skipped);
     }
 
     [Fact]

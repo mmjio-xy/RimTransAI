@@ -5,7 +5,7 @@ using Xunit;
 
 namespace RimTransAI.Tests.Services;
 
-public sealed class StaticScanServiceTests
+public sealed class StaticScanServiceTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "rtai-static-scan-" + Guid.NewGuid().ToString("N"));
 

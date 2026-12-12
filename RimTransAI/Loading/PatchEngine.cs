@@ -307,7 +307,7 @@ public static class PatchEngine
                 foreach (var node in nodes) target.AddBeforeSelf(node);
             }
             // 官方对文本节点插入后调用 parent.Normalize()，合并相邻文本。
-            if (target is XText) NormalizeText(target.Parent);
+            if (nodes.Any(n => n is XText)) NormalizeText(parent);
         }
         return any;
     }

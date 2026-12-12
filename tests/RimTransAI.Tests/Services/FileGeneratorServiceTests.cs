@@ -10,7 +10,7 @@ namespace RimTransAI.Tests.Services;
 
 /// <summary>
 /// B01 安全封口：旧 <see cref="FileGeneratorService"/> 原位写入入口必须一律拒绝且零写入。
-/// 隔离生成 + 独立回读的写能力由 B11 以新接口恢复，旧签名只保留编译兼容。
+/// 隔离生成 + 独立回读的写能力尚未接入，旧签名只保留编译兼容与告警测试。
 /// </summary>
 public class FileGeneratorServiceTests : IDisposable
 {

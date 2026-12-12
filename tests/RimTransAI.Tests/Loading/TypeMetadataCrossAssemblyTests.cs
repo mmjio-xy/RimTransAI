@@ -9,7 +9,7 @@ namespace RimTransAI.Tests.Loading;
 /// 元数据提供器必须能解析“Mod 程序集类型继承自另一程序集基类”的跨程序集引用。
 /// 用 Cecil 现场生成两个小程序集来复现：MetaA.Base 被 MetaB.Child 继承。
 /// </summary>
-public sealed class TypeMetadataCrossAssemblyTests
+public sealed class TypeMetadataCrossAssemblyTests : IDisposable
 {
     private readonly string _root =
         Path.Combine(Path.GetTempPath(), "rtai-meta-" + Guid.NewGuid().ToString("N"));
