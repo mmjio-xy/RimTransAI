@@ -13,6 +13,25 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        PropertyChanged += OnShellPropertyChanged;
+    }
+
+    /// <summary>
+    /// 最大化时去掉圆角外壳留白，避免边缘露出桌面。
+    /// </summary>
+    private void OnShellPropertyChanged(object? sender, Avalonia.AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property.Name == nameof(WindowState))
+        {
+            UpdateShellForWindowState();
+        }
+    }
+
+    private void UpdateShellForWindowState()
+    {
+        var maximized = WindowState == WindowState.Maximized;
+        ShellBorder.Margin = maximized ? new Avalonia.Thickness(0) : new Avalonia.Thickness(8);
+        ShellBorder.CornerRadius = maximized ? new Avalonia.CornerRadius(0) : new Avalonia.CornerRadius(12);
     }
 
     /// <summary>

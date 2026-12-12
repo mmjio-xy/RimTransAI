@@ -3,6 +3,7 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:vm="using:RimTransAI.ViewModels"
+        xmlns:materialIcons="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
         mc:Ignorable="d"
         d:DesignWidth="960"
         d:DesignHeight="640"
@@ -14,16 +15,30 @@
         MinWidth="760"
         MinHeight="480"
         WindowStartupLocation="CenterOwner"
-        Background="{DynamicResource SemiColorBackground0}">
+        WindowDecorations="None"
+        Background="Transparent">
 
+    <Border Margin="6" CornerRadius="10" ClipToBounds="True"
+            Background="{DynamicResource SemiColorBackground0}"
+            BorderBrush="{DynamicResource SemiColorBorder}" BorderThickness="1"
+            BoxShadow="0 10 28 0 #40000000">
     <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" Margin="20">
-        <StackPanel Grid.Row="0" Spacing="4">
-            <TextBlock Text="导入/导出 Excel"
-                       Classes="H4"
-                       Theme="{DynamicResource TitleTextBlock}"/>
-            <TextBlock Text="{Binding ScopeDescription}"
-                       Foreground="{DynamicResource SemiColorText3}"/>
-        </StackPanel>
+        <Grid Grid.Row="0" ColumnDefinitions="*,Auto"
+              PointerPressed="OnTitleBarPointerPressed">
+            <StackPanel Grid.Column="0" Spacing="4">
+                <TextBlock Text="导入/导出 Excel"
+                           Classes="H4"
+                           Theme="{DynamicResource TitleTextBlock}"/>
+                <TextBlock Text="{Binding ScopeDescription}"
+                           Foreground="{DynamicResource SemiColorText3}"/>
+            </StackPanel>
+            <Button Grid.Column="1" Width="28" Height="28" Padding="0"
+                    Background="Transparent" BorderThickness="0"
+                    Click="OnCloseClick" ToolTip.Tip="关闭" VerticalAlignment="Top">
+                <materialIcons:MaterialIcon Kind="Close" Width="16" Height="16"
+                                           Foreground="{DynamicResource SemiColorText2}"/>
+            </Button>
+        </Grid>
 
         <StackPanel Grid.Row="1"
                     Orientation="Horizontal"
@@ -82,4 +97,5 @@
                     Width="110"/>
         </StackPanel>
     </Grid>
+    </Border>
 </Window>

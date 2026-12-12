@@ -13,7 +13,7 @@ public class LogColorConverter : IValueConverter
         return value switch
         {
             OperationLogLevel.Success => new SolidColorBrush(Color.Parse("#00C853")),
-            OperationLogLevel.Warning => new SolidColorBrush(Color.Parse("#FFA500")),
+            OperationLogLevel.Warning => new SolidColorBrush(Color.Parse("#D4A017")),
             OperationLogLevel.Error => new SolidColorBrush(Color.Parse("#FF3B30")),
             _ => new SolidColorBrush(Color.Parse("#CCCCCC"))
         };

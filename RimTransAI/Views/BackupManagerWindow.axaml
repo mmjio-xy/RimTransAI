@@ -16,8 +16,8 @@
         MinWidth="820"
         MinHeight="500"
         ShowInTaskbar="False"
-        WindowDecorations="BorderOnly"
-        Background="{DynamicResource SemiColorBackground0}">
+        WindowDecorations="None"
+        Background="Transparent">
 
     <Window.Styles>
         <Style Selector="DataGridRow.missing">
@@ -28,7 +28,8 @@
         </Style>
     </Window.Styles>
 
-    <Border BorderBrush="#40000000" BorderThickness="1"
+    <Border Margin="6" CornerRadius="10" ClipToBounds="True"
+            BorderBrush="#40000000" BorderThickness="1"
             BoxShadow="0 10 28 0 #40000000"
             Background="{DynamicResource SemiColorBackground0}">
     <Grid RowDefinitions="36,Auto,*,Auto">

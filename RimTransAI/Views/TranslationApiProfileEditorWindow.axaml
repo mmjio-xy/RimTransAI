@@ -3,6 +3,7 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:vm="using:RimTransAI.ViewModels"
+        xmlns:materialIcons="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
         mc:Ignorable="d"
         x:Class="RimTransAI.Views.TranslationApiProfileEditorWindow"
         x:DataType="vm:TranslationApiProfileEditorViewModel"
@@ -12,14 +13,27 @@
         MinWidth="520"
         MinHeight="520"
         WindowStartupLocation="CenterOwner"
-        Background="{DynamicResource SemiColorBackground0}">
+        WindowDecorations="None"
+        Background="Transparent">
 
-    <Grid RowDefinitions="Auto,*,Auto" Margin="0,30,0,0">
-        <TextBlock Grid.Row="0"
-                   Text="{Binding DialogTitle}"
-                   Classes="H4"
-                   Theme="{DynamicResource TitleTextBlock}"
-                   Margin="25,15,25,10"/>
+    <Border Margin="6" CornerRadius="10" ClipToBounds="True"
+            Background="{DynamicResource SemiColorBackground0}"
+            BorderBrush="{DynamicResource SemiColorBorder}" BorderThickness="1"
+            BoxShadow="0 10 28 0 #40000000">
+    <Grid RowDefinitions="Auto,*,Auto" Margin="0">
+        <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="25,15,25,10"
+              PointerPressed="OnTitleBarPointerPressed">
+            <TextBlock Grid.Column="0"
+                       Text="{Binding DialogTitle}"
+                       Classes="H4"
+                       Theme="{DynamicResource TitleTextBlock}"/>
+            <Button Grid.Column="1" Width="28" Height="28" Padding="0"
+                    Background="Transparent" BorderThickness="0"
+                    Click="OnCloseClick" ToolTip.Tip="关闭">
+                <materialIcons:MaterialIcon Kind="Close" Width="16" Height="16"
+                                           Foreground="{DynamicResource SemiColorText2}"/>
+            </Button>
+        </Grid>
 
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="25,0,25,0">
             <StackPanel Spacing="16">
@@ -126,4 +140,5 @@
             </StackPanel>
         </Border>
     </Grid>
+    </Border>
 </Window>

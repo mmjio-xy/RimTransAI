@@ -16,7 +16,7 @@
         MinHeight="620"
         Icon="avares://RimTransAI/Assets/RimTrans.ico"
         WindowDecorations="None"
-        Background="{DynamicResource SemiColorBackground0}">
+        Background="Transparent">
 
     <Window.Resources>
         <converters:LogColorConverter x:Key="LogColorConverter"/>
@@ -69,6 +69,14 @@
         </Style>
     </Window.Styles>
 
+    <Border x:Name="ShellBorder"
+            Margin="8"
+            CornerRadius="12"
+            ClipToBounds="True"
+            Background="{DynamicResource SemiColorBackground0}"
+            BorderBrush="{DynamicResource SemiColorBorder}"
+            BorderThickness="1"
+            BoxShadow="0 10 30 0 #40000000">
     <Grid RowDefinitions="36,52,*,Auto">
 
         <!-- 标题栏（仅保留窗口图标/标题与系统按钮拖拽区） -->
@@ -76,11 +84,8 @@
               Background="{DynamicResource SemiColorBackground0}"
               PointerPressed="OnTitleBarPointerPressed">
             <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                <Border Width="24" Height="24" CornerRadius="6" Background="#FFD9480F">
-                    <materialIcons:MaterialIcon Kind="RobotOutline" Width="16" Height="16"
-                                               Foreground="White" HorizontalAlignment="Center"
-                                               VerticalAlignment="Center"/>
-                </Border>
+                <Image Source="avares://RimTransAI/Assets/RimTrans.ico"
+                       Width="22" Height="22" VerticalAlignment="Center"/>
                 <TextBlock Text="RimTrans AI" FontWeight="Bold" FontSize="14" VerticalAlignment="Center"
                            Foreground="{DynamicResource SemiColorText1}"/>
                 <TextBlock Text="边缘世界智能汉化" FontSize="12" VerticalAlignment="Center"
@@ -494,7 +499,7 @@
                                 VerticalAlignment="Center" Margin="16,0,0,0">
                         <TextBlock Text="● 信息" FontSize="10" Foreground="{DynamicResource SemiColorText2}"/>
                         <TextBlock Text="● 成功" FontSize="10" Foreground="#FF2E7D32"/>
-                        <TextBlock Text="● 警告" FontSize="10" Foreground="#FFE65100"/>
+                        <TextBlock Text="● 警告" FontSize="10" Foreground="#FFD4A017"/>
                         <TextBlock Text="● 错误" FontSize="10" Foreground="#FFC62828"/>
                     </StackPanel>
                     <TextBlock Grid.Column="3"
@@ -526,4 +531,5 @@
             </Border>
         </Expander>
     </Grid>
+    </Border>
 </Window>
