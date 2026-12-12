@@ -25,6 +25,9 @@ public sealed class FieldPathExtractor
         "MayRequireAll", "First", "IgnoreIfNoTranslation",
     };
 
+    /// <summary>1.7 TKey 属性名（TKeySystem.AttributeName）。</summary>
+    private const string TKeyAttributeName = "TKey";
+
     private static readonly Regex StringFormatSymbolsRegex = new("{.*?}", RegexOptions.Compiled);
 
     private readonly ITypeMetadataProvider metadata;
@@ -95,23 +98,42 @@ public sealed class FieldPathExtractor
         if (field.NoTranslate || field.Unsaved || field.IsDefReference) return;
         var text = textReader.Read(element).Value;
         if (string.IsNullOrWhiteSpace(text)) return;
+        // 1.7 TKey：节点带 TKey 属性时键为 defName + "." + TKey（TKeySystem.Parse 的 tKeyPath）。
+        var tKey = (string?)element.Attribute(TKeyAttributeName);
         results.Add(new ExtractedField(
-            suggestedPath + "." + field.Name,
+            tKey is not null ? DefNameOf(normalizedPath) + "." + tKey : suggestedPath + "." + field.Name,
             normalizedPath + "." + field.Name,
             text,
             field.MayTranslate));
     }
 
+    /// <summary>
+    /// 官方 walker 对 IEnumerable&lt;string&gt; 是“集合整体”注册（isCollection），注入时按元素索引或
+    /// TKey 短路径生效；导出键因此是逐元素形态：带 TKey 的节点 → defName + "." + TKey，
+    /// 否则 normalized 数字索引（官方 1.7 语言包即如此，如 AnestheticHigh.stages.0 与 GameplayTips.DismissLetters）。
+    /// </summary>
     private void EmitStringCollection(XElement element, TypeFieldMetadata field, string normalizedPath, string suggestedPath, List<ExtractedField> results)
     {
         if (field.NoTranslate || field.Unsaved) return;
-        var items = element.Elements("li").Select(li => textReader.Read(li).Value).Where(t => !string.IsNullOrWhiteSpace(t)).ToArray();
-        if (items.Length == 0) return;
-        results.Add(new ExtractedField(
-            suggestedPath + "." + field.Name,
-            normalizedPath + "." + field.Name,
-            string.Join("\n", items),
-            field.MayTranslate));
+        var defName = DefNameOf(normalizedPath);
+        var items = element.Elements("li").ToList();
+        for (var i = 0; i < items.Count; i++)
+        {
+            var text = textReader.Read(items[i]).Value;
+            if (string.IsNullOrWhiteSpace(text)) continue;
+            var tKey = (string?)items[i].Attribute(TKeyAttributeName);
+            results.Add(new ExtractedField(
+                tKey is not null ? defName + "." + tKey : suggestedPath + "." + field.Name + "." + i,
+                normalizedPath + "." + field.Name + "." + i,
+                text,
+                field.MayTranslate));
+        }
+    }
+
+    private static string DefNameOf(string normalizedPath)
+    {
+        var dot = normalizedPath.IndexOf('.');
+        return dot < 0 ? normalizedPath : normalizedPath[..dot];
     }
 
     /// <summary>

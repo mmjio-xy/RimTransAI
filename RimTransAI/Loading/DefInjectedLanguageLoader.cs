@@ -59,47 +59,73 @@ public static class DefInjectedLanguageLoader
 
         foreach (var directory in languageDirectories.Where(d => !string.IsNullOrWhiteSpace(d)))
         {
-            var languageDir = Path.GetFullPath(directory);
-            var defInjected = Path.Combine(languageDir, DefInjectedDirectory);
-            if (!Directory.Exists(defInjected))
+            var set = LoadFromFileSystem(new DiskFileSystem(directory), language);
+            diagnostics.AddRange(set.Diagnostics);
+            foreach (var entry in set.Entries)
             {
-                diagnostics.Add($"语言目录缺少 DefInjected：`{languageDir}`。");
+                if (seen.TryGetValue(entry.Key, out var earlier) && !string.Equals(earlier.Text, entry.Text, StringComparison.Ordinal))
+                    diagnostics.Add($"键冲突 {entry.Key}: `{earlier.Source.RelativePath}` 被 `{entry.Source.RelativePath}` 覆盖。");
+                seen[entry.Key] = new TranslSource(entry.Text, entry.Source);
+                entries.Add(entry);
+            }
+        }
+
+        return new DefInjectionTranslationSet(language, entries, diagnostics);
+    }
+
+    /// <summary>从任意资源文件系统（磁盘 / zip / tar）载入语言目录的 `DefInjected/` 树。</summary>
+    public static DefInjectionTranslationSet LoadFromFileSystem(IResourceFileSystem fileSystem, string language)
+    {
+        ArgumentNullException.ThrowIfNull(fileSystem);
+        ArgumentException.ThrowIfNullOrWhiteSpace(language);
+        var diagnostics = new List<string>();
+        var entries = new List<TranslatedEntry>();
+        var seen = new Dictionary<string, TranslSource>(StringComparer.Ordinal);
+        var prefix = DefInjectedDirectory + "/";
+        var languageName = language;
+
+        var files = fileSystem.EnumerateFiles()
+            .Where(path => path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+                           && path.EndsWith(".xml", StringComparison.OrdinalIgnoreCase))
+            .Select(path => path[prefix.Length..])
+            .Where(path => path.Length > 0
+                           && !Path.GetFileName(path).StartsWith(".", StringComparison.Ordinal))
+            .OrderBy(path => path, StringComparer.Ordinal)
+            .ToArray();
+        if (files.Length == 0)
+        {
+            diagnostics.Add($"语言 `{languageName}` 缺少 DefInjected XML。");
+            return new DefInjectionTranslationSet(language, entries, diagnostics);
+        }
+
+        foreach (var relative in files)
+        {
+            var separator = relative.IndexOf('/');
+            var defType = separator > 0 ? relative[..separator] : null;
+            XDocument document;
+            try
+            {
+                using var stream = fileSystem.Open(prefix + relative);
+                document = XDocument.Load(stream);
+            }
+            catch (Exception ex)
+            {
+                diagnostics.Add($"无法解析 `{relative}`：{ex.Message}");
                 continue;
             }
 
-            var files = Directory.EnumerateFiles(defInjected, "*.xml", SearchOption.AllDirectories)
-                .Where(f => !Path.GetFileName(f).StartsWith("._", StringComparison.Ordinal)
-                            && !Path.GetFileName(f).StartsWith(".", StringComparison.Ordinal))
-                .OrderBy(f => Path.GetRelativePath(defInjected, f), StringComparer.Ordinal)
-                .ToArray();
-            foreach (var file in files)
+            foreach (var element in document.Root?.Elements() ?? Enumerable.Empty<XElement>())
             {
-                var relative = Path.GetRelativePath(defInjected, file);
-                var firstSegment = relative.Split(Path.DirectorySeparatorChar, 2)[0];
-                var defType = relative.Contains(Path.DirectorySeparatorChar) ? firstSegment : null;
-
-                XDocument document;
-                try { document = XDocument.Load(file); }
-                catch (Exception ex)
-                {
-                    diagnostics.Add($"无法解析 `{relative}`：{ex.Message}");
-                    continue;
-                }
-
-                foreach (var element in document.Root?.Elements() ?? Enumerable.Empty<XElement>())
-                {
-                    var name = element.Name.LocalName;
-                    if (string.IsNullOrWhiteSpace(name)) continue;
-                    var text = element.Value.Trim();
-                    if (text.Length == 0) continue;
-
-                    var key = defType is null ? name : $"{defType}.{name}";
-                    var source = new SourceLocation(Path.GetFileName(languageDir), relative);
-                    if (seen.TryGetValue(key, out var earlier) && !string.Equals(earlier.Text, text, StringComparison.Ordinal))
-                        diagnostics.Add($"键冲突 {key}: `{earlier.Source.RelativePath}` 被 `{relative}` 覆盖。");
-                    seen[key] = new TranslSource(text, source);
-                    entries.Add(new TranslatedEntry(key, defType, defType is null && !name.Contains('.'), text, source));
-                }
+                var name = element.Name.LocalName;
+                if (string.IsNullOrWhiteSpace(name)) continue;
+                var text = element.Value.Trim();
+                if (text.Length == 0) continue;
+                var key = defType is null ? name : $"{defType}.{name}";
+                var source = new SourceLocation(languageName, relative);
+                if (seen.TryGetValue(key, out var earlier) && !string.Equals(earlier.Text, text, StringComparison.Ordinal))
+                    diagnostics.Add($"键冲突 {key}: `{earlier.Source.RelativePath}` 被 `{relative}` 覆盖。");
+                seen[key] = new TranslSource(text, source);
+                entries.Add(new TranslatedEntry(key, defType, defType is null && !name.Contains('.'), text, source));
             }
         }
 

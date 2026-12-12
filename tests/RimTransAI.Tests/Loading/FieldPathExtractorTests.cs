@@ -64,7 +64,10 @@ public sealed class FieldPathExtractorTests
         .Add("RimWorld.ThoughtStage",
             Field("label", mustTranslate: true),
             Field("untranslatedLabel", unsaved: true, handlePriority: 100))
-        .Add("RimWorld.ThoughtDef", Field("stages", FieldKind.CustomTypeCollection, "RimWorld.ThoughtStage"));
+        .Add("RimWorld.ThoughtDef", Field("stages", FieldKind.CustomTypeCollection, "RimWorld.ThoughtStage"))
+        .Add("RimWorld.RulePack", Field("rulesStrings", FieldKind.StringCollection))
+        .Add("RimWorld.InteractionDef", Field("label"), Field("logRulesInitiator", FieldKind.CustomType, "RimWorld.RulePack"))
+        .Add("RimWorld.TipSetDef", Field("tips", FieldKind.StringCollection));
 
     private static XElement Load(string xml) => XElement.Parse(xml);
 
@@ -100,12 +103,53 @@ public sealed class FieldPathExtractorTests
     }
 
     [Fact]
-    public void EmitsSingleKeyForStringCollection()
+    public void EmitsIndexKeyPerStringCollectionElement()
     {
         var fields = new FieldPathExtractor(Provider).Extract("ListDef", Load("<ListDef><defName>E</defName><lines><li>one</li><li>two</li></lines></ListDef>"));
-        var field = Assert.Single(fields);
-        Assert.Equal("E.lines", field.Key);
-        Assert.Equal("one\ntwo", field.Text);
+        Assert.Equal(2, fields.Count);
+        Assert.Equal("E.lines.0", fields[0].Key);
+        Assert.Equal("E.lines.0", fields[0].NormalizedKey);
+        Assert.Equal("one", fields[0].Text);
+        Assert.Equal("E.lines.1", fields[1].Key);
+        Assert.Equal("two", fields[1].Text);
+    }
+
+    [Fact]
+    public void UsesDefNamePrefixedTKeyForTKeyElements()
+    {
+        var xml = Load("""
+            <TipSetDef>
+              <defName>GameplayTips</defName>
+              <tips>
+                <li TKey="DismissLetters">You can dismiss letters by right-clicking them.</li>
+                <li>Plain tip without key.</li>
+              </tips>
+            </TipSetDef>
+            """);
+        var fields = new FieldPathExtractor(Provider).Extract("TipSetDef", xml);
+        Assert.Equal(2, fields.Count);
+        Assert.Equal("GameplayTips.DismissLetters", fields[0].Key);
+        Assert.Equal("GameplayTips.tips.0", fields[0].NormalizedKey);
+        Assert.Equal("GameplayTips.tips.1", fields[1].Key);
+        Assert.Equal("Plain tip without key.", fields[1].Text);
+    }
+
+    [Fact]
+    public void RecursesRulePackStringsListsInsideInteractionDef()
+    {
+        var xml = Load("""
+            <InteractionDef>
+              <defName>Breakup</defName>
+              <label>breakup</label>
+              <logRulesInitiator>
+                <rulesStrings><li>a</li><li>b</li></rulesStrings>
+              </logRulesInitiator>
+            </InteractionDef>
+            """);
+        var fields = new FieldPathExtractor(Provider).Extract("InteractionDef", xml);
+        Assert.Equal(3, fields.Count);
+        Assert.Equal(new[] { "Breakup.label", "Breakup.logRulesInitiator.rulesStrings.0", "Breakup.logRulesInitiator.rulesStrings.1" },
+            fields.Select(f => f.Key).ToArray());
     }
 
     [Fact]

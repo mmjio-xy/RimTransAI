@@ -77,44 +77,37 @@ public sealed class ZipFileSystem : IResourceFileSystem
 
 public sealed class TarFileSystem : IResourceFileSystem
 {
-    private readonly string _path;
+    private readonly IReadOnlyDictionary<string, byte[]> _entries;
 
     public TarFileSystem(string tarPath)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(tarPath);
-        _path = Path.GetFullPath(tarPath);
-        if (!File.Exists(_path)) throw new FileNotFoundException("tar 不存在", _path);
-    }
-
-    public IEnumerable<string> EnumerateFiles()
-    {
-        using var stream = File.OpenRead(_path);
+        var path = Path.GetFullPath(tarPath);
+        if (!File.Exists(path)) throw new FileNotFoundException("tar 不存在", path);
+        var entries = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        using var stream = File.OpenRead(path);
         using var reader = new TarReader(stream);
-        var files = new List<string>();
         while (reader.GetNextEntry() is { } entry)
         {
-            if (entry.EntryType is TarEntryType.Directory) continue;
+            if (entry.EntryType is TarEntryType.Directory || entry.DataStream is null) continue;
             var name = entry.Name.Replace('\\', '/').TrimStart('/');
-            if (name.Length > 0) files.Add(name);
+            if (name.Length == 0) continue;
+            using var memory = new MemoryStream();
+            entry.DataStream.CopyTo(memory);
+            entries[name] = memory.ToArray();
         }
-        return files.OrderBy(path => path, StringComparer.Ordinal).ToArray();
+        _entries = entries;
     }
+
+    public IEnumerable<string> EnumerateFiles() => _entries.Keys.OrderBy(path => path, StringComparer.Ordinal);
 
     public Stream Open(string relativePath)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(relativePath);
-        using var stream = File.OpenRead(_path);
-        using var reader = new TarReader(stream);
-        while (reader.GetNextEntry() is { } entry)
-        {
-            var name = entry.Name.Replace('\\', '/').TrimStart('/');
-            if (!string.Equals(name, relativePath.Replace('\\', '/'), StringComparison.Ordinal) || entry.DataStream is null) continue;
-            var memory = new MemoryStream();
-            entry.DataStream.CopyTo(memory);
-            memory.Position = 0;
-            return memory;
-        }
-        throw new FileNotFoundException($"tar 中不存在: {relativePath}");
+        var key = relativePath.Replace('\\', '/');
+        return _entries.TryGetValue(key, out var bytes)
+            ? new MemoryStream(bytes)
+            : throw new FileNotFoundException($"tar 中不存在: {relativePath}");
     }
 
     public void Dispose() { }
