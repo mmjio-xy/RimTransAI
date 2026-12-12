@@ -227,6 +227,30 @@ public sealed class StaticLoaderTests
         Assert.Contains(result.Candidates, c => c.Key == "ThingDef.Child.description" && c.Text == "patched");
     }
 
+    [Fact]
+    public void Load_UnknownPatchOperationMarksTouchedDefs_WithPatchMayAdd()
+    {
+        File.WriteAllText(Path.Combine(_root, "Version.txt"), "1.7.4990 rev1069\n");
+        WriteFile("Mods/p/About/About.xml", "<ModMetaData><packageId>p.mod</packageId></ModMetaData>");
+        WriteFile("Mods/p/Defs/Things.xml",
+            "<Defs><ThingDef><defName>T</defName><label>orig</label></ThingDef></Defs>");
+        WriteFile("Mods/p/Patches/Unknown.xml", """
+            <Patch>
+              <Operation Class="MyMod.PatchOperationCustom">
+                <xpath>Defs/ThingDef[defName="T"]</xpath>
+              </Operation>
+            </Patch>
+            """);
+        File.WriteAllText(Path.Combine(_root, "ModsConfig.xml"),
+            "<ModsConfigData><activeMods><li>p.mod</li></activeMods></ModsConfigData>");
+
+        var result = StaticLoader.Load(new StaticLoadOptions(_root));
+
+        var candidate = Assert.Single(result.Candidates, c => c.Key == "ThingDef.T.label");
+        Assert.Contains(candidate.Marks, m => m.Kind == OverReportKind.PatchMayAdd);
+        Assert.Contains(result.Diagnostics, d => d.Contains("patch_may_add"));
+    }
+
     private void WriteTar(string relative, params (string Name, string Content)[] entries)
     {
         var path = Path.Combine(_root, relative.Replace('/', Path.DirectorySeparatorChar));

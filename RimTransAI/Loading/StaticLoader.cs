@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Xml.Linq;
+using System.Xml.XPath;
 
 namespace RimTransAI.Loading;
 
@@ -138,15 +139,24 @@ public static class StaticLoader
 
         var mergedDocument = new XDocument(mergedRoot);
         var activeNames = mods.Select(m => m.PackageId).ToArray();
+        // §3 patch_may_add：未静态求值的补丁操作可能新增本引擎看不到的键，标记其 xpath 命中的 def。
+        var patchMayAddDefs = new HashSet<string>(StringComparer.Ordinal);
         foreach (var (patchRoot, order, source) in patches)
         {
             var before = mergedRoot.Elements().ToHashSet();
-            PatchEngine.Apply(mergedDocument, [patchRoot], activeNames, diagnostics);
+            var report = PatchEngine.ApplyWithReport(mergedDocument, [patchRoot], activeNames, diagnostics, source.RelativePath);
+            foreach (var unknown in report.UnknownOperations)
+            foreach (var defName in ResolveDefNames(mergedDocument, unknown.XPath))
+            {
+                patchMayAddDefs.Add(defName);
+            }
             foreach (var element in mergedRoot.Elements().Where(e => !before.Contains(e)))
             {
                 ownership[element] = (new CollectedXml(source, new XDocument(new XElement("Defs")), []), order);
             }
         }
+        if (patchMayAddDefs.Count > 0)
+            diagnostics.Add($"未静态求值的补丁操作命中 {patchMayAddDefs.Count} 个 def，已标注 patch_may_add。");
 
         // §2.5：先做 ParentName 继承合并，再按合并后的 def 形状提取键。
         var inputs = new List<InheritanceInput>();
@@ -171,9 +181,11 @@ public static class StaticLoader
             if (string.IsNullOrWhiteSpace(defName)) continue; // 无 defName 的 Name 节点是继承模板，不是可翻译 def
             var source = new SourceLocation(def.Source.PackageId, def.Source.RelativePath);
             // §3：def 元素本身带 MayRequire 系列条件时，其候选标注 conditional（已满足或活动列表未知时仍在结果中）。
-            var marks = ConditionalXml.HasConditions(def.Element)
-                ? def.Marks.Append(new OverReport(OverReportKind.Conditional, defName!)).ToArray()
-                : def.Marks;
+            var marks = def.Marks;
+            if (ConditionalXml.HasConditions(def.Element))
+                marks = marks.Append(new OverReport(OverReportKind.Conditional, defName!)).ToArray();
+            if (patchMayAddDefs.Contains(defName!))
+                marks = marks.Append(new OverReport(OverReportKind.PatchMayAdd, defName!)).ToArray();
             foreach (var candidate in (options.Metadata is null
                          ? DefInjectedExtractor.ExtractElement(defType, def.Element, defName!, def.Source, marks, strictMods)
                          : FieldModelDefInjectedExtractor.ExtractElement(defType, def.Element, defName!, def.Source, marks, options.Metadata, strictMods)))
@@ -194,6 +206,29 @@ public static class StaticLoader
             keyed,
             diagnostics,
             mergedDocument);
+    }
+
+    /// <summary>把补丁 xpath 命中节点回溯到所属 def 的 defName（用于 patch_may_add 影响范围）。</summary>
+    private static IEnumerable<string> ResolveDefNames(XDocument document, string? xpath)
+    {
+        if (string.IsNullOrWhiteSpace(xpath)) return [];
+        IEnumerable<System.Xml.Linq.XElement> targets;
+        try
+        {
+            targets = document.XPathSelectElements(xpath);
+        }
+        catch (System.Xml.XPath.XPathException)
+        {
+            return [];
+        }
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var target in targets)
+        {
+            var def = target.AncestorsAndSelf().FirstOrDefault(e => e.Element("defName") is not null);
+            var name = def?.Element("defName")?.Value?.Trim();
+            if (!string.IsNullOrEmpty(name)) names.Add(name);
+        }
+        return names;
     }
 
     /// <summary>

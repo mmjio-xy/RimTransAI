@@ -7,6 +7,29 @@ namespace RimTransAI.Tests.Loading;
 public sealed class PatchEngineTests
 {
     [Fact]
+    public void UnknownOperation_IsReportedSeparately_AndNotCountedAsFailure()
+    {
+        var doc = XDocument.Parse("<Defs><ThingDef><defName>X</defName><label>orig</label></ThingDef></Defs>");
+        var patch = XElement.Parse("""
+            <Patch>
+              <Operation Class="MyMod.PatchOperationCustom">
+                <xpath>Defs/ThingDef[defName="X"]</xpath>
+              </Operation>
+            </Patch>
+            """);
+        var diagnostics = new List<string>();
+
+        var report = PatchEngine.ApplyWithReport(doc, [patch], [], diagnostics);
+
+        Assert.Equal(0, report.Applied);
+        Assert.Equal(0, report.Failed);
+        var unknown = Assert.Single(report.UnknownOperations);
+        Assert.Equal("PatchOperationCustom", unknown.Name);
+        Assert.Equal("Defs/ThingDef[defName=\"X\"]", unknown.XPath);
+        Assert.Contains(diagnostics, d => d.Contains("未知补丁操作"));
+    }
+
+    [Fact]
     public void PatchOperationReplace_ReplacesMatchedNode()
     {
         var doc = XDocument.Parse("<Defs><ThingDef><defName>X</defName><label>orig</label></ThingDef></Defs>");

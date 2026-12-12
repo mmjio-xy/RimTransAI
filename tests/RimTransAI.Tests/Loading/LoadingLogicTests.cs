@@ -56,9 +56,11 @@ public sealed class LoadingLogicTests
         var doc = XDocument.Parse("<Defs><ThingDef><label>Text</label></ThingDef></Defs>");
         var diagnostics = new List<string>();
         var patch = XElement.Parse("<Patch><MyCustomOp><xpath>Defs/ThingDef</xpath></MyCustomOp></Patch>");
-        var applied = PatchEngine.Apply(doc, [patch], ["x.mod"], diagnostics);
-        Assert.Equal(0, applied);
-        Assert.Contains(diagnostics, d => d.Contains("补丁操作失败"));
+        var report = PatchEngine.ApplyWithReport(doc, [patch], ["x.mod"], diagnostics);
+        Assert.Equal(0, report.Applied);
+        Assert.Equal(0, report.Failed);
+        Assert.Single(report.UnknownOperations);
+        Assert.Contains(diagnostics, d => d.Contains("未知补丁操作"));
     }
 
     [Fact]

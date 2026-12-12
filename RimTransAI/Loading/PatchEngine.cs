@@ -14,20 +14,56 @@ namespace RimTransAI.Loading;
 /// </summary>
 public static class PatchEngine
 {
+    /// <summary>未知补丁操作（官方自定义 PatchOperation）：静态引擎不执行，只记录并在结果上标记 patch_may_add。</summary>
+    public sealed record UnknownOperation(string Name, string? XPath);
+
+    public sealed record ApplyReport(int Applied, int Failed, IReadOnlyList<UnknownOperation> UnknownOperations);
+
+    private static readonly HashSet<string> KnownOperations = new(StringComparer.Ordinal)
+    {
+        "PatchOperationSequence",
+        "PatchOperationConditional",
+        "PatchOperationFindMod",
+        "PatchOperationTest",
+        "PatchOperationAdd",
+        "PatchOperationInsert",
+        "PatchOperationRemove",
+        "PatchOperationReplace",
+        "PatchOperationSetName",
+        "PatchOperationAttributeAdd",
+        "PatchOperationAttributeRemove",
+        "PatchOperationAttributeSet",
+        "PatchOperationAddModExtension",
+    };
+
     public static int Apply(XDocument document, IEnumerable<XElement> patchRoots, IReadOnlyList<string> activeModNames, List<string> diagnostics)
+        => ApplyWithReport(document, patchRoots, activeModNames, diagnostics).Applied;
+
+    /// <summary>
+    /// 与 <see cref="Apply"/> 相同，但返回未知操作清单：调用方据此给受影响 def 标注 patch_may_add
+    /// （这些操作可能新增本引擎看不到的键）。未知操作不算失败，官方只记录错误后继续载入。
+    /// </summary>
+    public static ApplyReport ApplyWithReport(XDocument document, IEnumerable<XElement> patchRoots,
+        IReadOnlyList<string> activeModNames, List<string> diagnostics, string? sourceName = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(patchRoots);
         ArgumentNullException.ThrowIfNull(diagnostics);
         var applied = 0;
         var failures = 0;
+        var unknown = new List<UnknownOperation>();
         foreach (var root in patchRoots)
         foreach (var operation in root.Elements())
         {
-            var context = new PatchContext(document, activeModNames, diagnostics);
+            var context = new PatchContext(document, activeModNames, diagnostics, sourceName, unknown);
+            var unknownBefore = unknown.Count;
             if (ApplyOperation(operation, context))
             {
                 applied++;
+            }
+            else if (unknown.Count > unknownBefore)
+            {
+                // 未知操作（或含未知子操作的容器）已在 ApplyWorker 中记录，不计入失败。
             }
             else
             {
@@ -43,12 +79,21 @@ public static class PatchEngine
         {
             diagnostics.Add($"补丁操作共失败 {failures} 个（上限 50 条已记录）。");
         }
-        return applied;
+        return new ApplyReport(applied, failures, unknown);
     }
 
-    private sealed record PatchContext(XDocument Document, IReadOnlyList<string> ActiveModNames, List<string> Diagnostics)
+    private sealed record PatchContext(XDocument Document, IReadOnlyList<string> ActiveModNames, List<string> Diagnostics,
+        string? SourceName, List<UnknownOperation> UnknownOperations)
     {
         public int FailureCount;
+        public void RecordUnknown(string name, string? xpath, string? detail)
+        {
+            UnknownOperations.Add(new UnknownOperation(name, xpath));
+            if (UnknownOperations.Count <= 50)
+            {
+                Diagnostics.Add($"未知补丁操作（未静态求值）：`{name}` xpath=`{xpath}` 来源=`{SourceName ?? "?"}`{detail}");
+            }
+        }
     }
 
     private static string ResolveClass(XElement operation)
@@ -100,7 +145,7 @@ public static class PatchEngine
                 "PatchOperationAttributeRemove" => ApplyAttributeRemove(operation, xpath, context),
                 "PatchOperationAttributeSet" => ApplyAttributeSet(operation, xpath, context),
                 "PatchOperationAddModExtension" => ApplyAddModExtension(operation, xpath, context),
-                _ => false,
+                _ => RecordUnknown(className, xpath, operation, context),
             };
         }
         catch (Exception ex) when (ex is XPathException or InvalidOperationException or ArgumentException)
@@ -111,6 +156,13 @@ public static class PatchEngine
             }
             return false;
         }
+    }
+
+    private static bool RecordUnknown(string className, string? xpath, XElement operation, PatchContext context)
+    {
+        var detail = operation.Attribute("Class") is { } cls ? $" Class=`{cls.Value}`" : string.Empty;
+        context.RecordUnknown(className, xpath, detail);
+        return false;
     }
 
     private static IEnumerable<XElement> SelectNodes(XDocument document, string? xpath)
