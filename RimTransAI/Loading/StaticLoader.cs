@@ -60,10 +60,11 @@ public static class StaticLoader
         var patches = new List<(XElement Root, int ModOrder, XmlSource Source)>();
         var keyed = new List<KeyedEntry>();
         var keyedTexts = new Dictionary<string, string>(StringComparer.Ordinal);
+        var profile = BuildActiveProfile(root, active, activeOrder, options);
         var modOrder = 0;
         foreach (var mod in mods)
         {
-            foreach (var folder in ResolveFolders(mod, version, active, diagnostics))
+            foreach (var folder in ResolveFolders(mod, version, profile, diagnostics))
             {
                 folders.Add(folder);
                 // §2.2：官方 XmlAssetsInModFolder 对每个 loadFolders 条目只递归该条目的 `Defs/` 子目录
@@ -437,29 +438,53 @@ public static class StaticLoader
         Enumerable.Range(0, order.Count).Where(i => string.Equals(order[i], packageId, StringComparison.OrdinalIgnoreCase))
             .Select(i => (int?)i).FirstOrDefault() ?? int.MaxValue;
 
-    private static IEnumerable<PlannedFolder> ResolveFolders(ModDescriptor mod, string version, IReadOnlySet<string> active, List<string> diagnostics)
+    private static ActiveProfile BuildActiveProfile(
+        string gameRoot, IReadOnlySet<string> active, IReadOnlyList<string>? activeOrder, StaticLoadOptions options)
+    {
+        if (activeOrder is { Count: > 0 })
+        {
+            var mods = activeOrder
+                .Select((id, index) => new ActiveMod(
+                    id,
+                    ActiveProfile.NoSuffixOf(id),
+                    Order: index,
+                    Version: null,
+                    Root: gameRoot,
+                    ContentAvailable: true))
+                .ToList();
+            return new ActiveProfile(ActiveState.KnownOrdered, mods, options.ModsConfigPath ?? "ModsConfig.xml");
+        }
+        if (options.ActiveMods is { Count: > 0 })
+        {
+            var mods = options.ActiveMods
+                .Select((id, index) => new ActiveMod(id, ActiveProfile.NoSuffixOf(id), Order: index, Root: gameRoot))
+                .ToList();
+            return new ActiveProfile(ActiveState.KnownOrdered, mods, "options.ActiveMods");
+        }
+        if (active.Count > 0)
+        {
+            var mods = active
+                .Select((id, index) => new ActiveMod(id, ActiveProfile.NoSuffixOf(id), Order: index, Root: gameRoot))
+                .ToList();
+            return new ActiveProfile(ActiveState.KnownOrdered, mods, "active-set");
+        }
+        return ActiveProfile.Unknown;
+    }
+
+    private static IEnumerable<PlannedFolder> ResolveFolders(
+        ModDescriptor mod, string version, ActiveProfile profile, List<string> diagnostics)
     {
         var modRoot = Path.GetFullPath(mod.RootPath);
         var loadFoldersPath = LoadFolders.PathFor(modRoot);
-        IEnumerable<string> relative;
-        if (loadFoldersPath is not null)
-        {
-            var list = LoadFolders.SelectVersionList(XDocument.Load(loadFoldersPath), version, active, null, diagnostics);
-            if (list is null)
-            {
-                diagnostics.Add($"{mod.PackageId}: LoadFolders.xml 无版本键，按默认目录处理。");
-                relative = DefaultDirectories(modRoot, version);
-            }
-            else
-            {
-                if (list.Count == 0)
-                    diagnostics.Add($"{mod.PackageId}: LoadFolders.xml 无兼容当前版本 {version} 的列表，按官方行为不加载任何目录。");
-                relative = list;
-            }
-        }
-        else relative = DefaultDirectories(modRoot, version);
+        var decision = LoadFolders.SelectGroup(modRoot, version, profile, diagnostics);
+        if (decision.SelectedKey is null && loadFoldersPath is null)
+            diagnostics.Add($"{mod.PackageId}: 无 LoadFolders.xml，按默认目录回退（版本目录 → Common → 根）。");
+        else if (decision.Layers.Count == 0)
+            diagnostics.Add($"{mod.PackageId}: LoadFolders 组全被条件过滤，按官方行为不加载任何目录。");
+        else if (loadFoldersPath is not null)
+            diagnostics.Add($"{mod.PackageId}: LoadFolders 选中 `{decision.SelectedKey}`（{decision.Reason}），加载 {decision.Layers.Count} 层。");
 
-        foreach (var rel in relative)
+        foreach (var rel in decision.Layers)
         {
             // 官方 LoadFolders 语义：`/` 表示 Mod 根目录；这里必须先把 `/`、`\` 与首尾分隔符归一化，
             // 否则 Path.Combine(modRoot, "/") 会得到驱动器根（如 C:\），枚举整个磁盘。
@@ -482,12 +507,6 @@ public static class StaticLoader
         return normalized.Length == 0 ? "." : normalized;
     }
 
-    private static IReadOnlyList<string> DefaultDirectories(string modRoot, string version) =>
-        LoadFolders.ResolveFallbackDirectories(
-            Directory.EnumerateDirectories(modRoot, "*", SearchOption.TopDirectoryOnly)
-                .Select(d => Path.GetFileName(d) ?? d)
-                .Where(d => string.Equals(d, "Common", StringComparison.OrdinalIgnoreCase) || LoadFolders.IsVersionKey(d)),
-            version);
 }
 
 /// <summary>从已收集的 Def XML 中提取 DefInjected 候选（§8.2：类型路德名 + AST 路径）。</summary>

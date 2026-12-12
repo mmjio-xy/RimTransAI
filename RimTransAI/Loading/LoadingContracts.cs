@@ -18,6 +18,32 @@ public enum OverReportKind
 }
 
 public sealed record OverReport(OverReportKind Kind, string Detail = "");
+public enum ActiveState { Unknown, KnownEmpty, KnownOrdered }
+
+/// <summary>§3.1 活动 Mod 项：保留原序号、ID、NoSuffix ID、显示名、版本、根与内容可用性。</summary>
+public sealed record ActiveMod(
+    string Id,
+    string NoSuffixId,
+    string Name = "",
+    string? Version = null,
+    string Root = "",
+    int Order = 0,
+    bool ContentAvailable = true);
+
+/// <summary>§3.1 活动配置：未知 / 已知为空 / 已知有序；不以安装目录猜配置。</summary>
+public sealed record ActiveProfile(ActiveState State, IReadOnlyList<ActiveMod> Mods, string Source = "")
+{
+    public static readonly ActiveProfile Unknown = new(ActiveState.Unknown, [], "unknown");
+
+    public static ActiveProfile Empty(string source) => new(ActiveState.KnownEmpty, [], source);
+
+    public static string NoSuffixOf(string id)
+    {
+        var index = id.IndexOf('_');
+        return index > 0 ? id[..index] : id;
+    }
+}
+
 public sealed record SourceLocation(string PackageId, string RelativePath, int? Line = null, int? Column = null);
 public sealed record ModDescriptor(string PackageId, string RootPath, IReadOnlyList<string> Dependencies, string? LoadFoldersPath = null);
 public sealed record ScanProfile(string GameVersion, IReadOnlyList<ModDescriptor> Mods, string GameRoot = "", bool IncludeAllFolders = true);

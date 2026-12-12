@@ -72,7 +72,8 @@ public sealed class StaticLoaderTests
 
         var result = StaticLoader.Load(new StaticLoadOptions(_root));
 
-        Assert.Equal(new[] { ".", "1.7" }, result.Folders.Select(f => f.RelativePath));
+        // §3.1：LoadFolders 选中列表逆序后加载（最后声明的层先读取，根在末尾兜底）。
+        Assert.Equal(new[] { "1.7", "." }, result.Folders.Select(f => f.RelativePath));
         Assert.Contains(result.Candidates, c => c.Key == "ThingDef.A.label" && c.Source.RelativePath == "Defs/A.xml");
         Assert.Contains(result.Candidates, c => c.Key == "ThingDef.B.label" && c.Source.RelativePath == "1.7/Defs/B.xml");
     }
@@ -130,7 +131,7 @@ public sealed class StaticLoaderTests
     }
 
     [Fact]
-    public void Load_WithOnlyObsoleteLoadFoldersVersion_LoadsNoFolders()
+    public void Load_WithOnlyObsoleteLoadFoldersVersion_SelectedByStringDescending()
     {
         File.WriteAllText(Path.Combine(_root, "Version.txt"), "1.7.4990 rev1069\n");
         WriteFile("Mods/old/About/About.xml", "<ModMetaData><packageId>old.mod</packageId></ModMetaData>");
@@ -142,13 +143,14 @@ public sealed class StaticLoaderTests
 
         var result = StaticLoader.Load(new StaticLoadOptions(_root));
 
-        Assert.Empty(result.Folders);
-        Assert.DoesNotContain(result.Candidates, c => c.Key == "ThingDef.A.label");
-        Assert.Contains(result.Diagnostics, d => d.Contains("无兼容当前版本"));
+        // §3.1：兼容键按字符串降序取首组（1.6 为唯一 ≤ 当前版本的键，故选中 1.6 组）。
+        Assert.Equal(new[] { "1.6" }, result.Folders.Select(f => f.RelativePath));
+        Assert.Contains(result.Candidates, c => c.Key == "ThingDef.A.label");
+        Assert.Contains(result.Diagnostics, d => d.Contains("v1.6"));
     }
 
     [Fact]
-    public void Load_MergesAllCompatibleLoadFoldersVersions()
+    public void Load_SelectsSingleGroupByStringDescending()
     {
         File.WriteAllText(Path.Combine(_root, "Version.txt"), "1.7.4990 rev1069\n");
         WriteFile("Mods/m/About/About.xml", "<ModMetaData><packageId>m.mod</packageId></ModMetaData>");
@@ -163,8 +165,9 @@ public sealed class StaticLoaderTests
 
         var result = StaticLoader.Load(new StaticLoadOptions(_root));
 
-        Assert.Equal(new[] { "1.7a", "1.7b" }, result.Folders.Select(f => f.RelativePath));
-        Assert.Contains(result.Candidates, c => c.Key == "ThingDef.A.label");
+        // §3.1：兼容键按字符串降序取首组（"v1.7.1" 先于 "v1.7"），不再合并多组。
+        Assert.Equal(new[] { "1.7b" }, result.Folders.Select(f => f.RelativePath));
+        Assert.DoesNotContain(result.Candidates, c => c.Key == "ThingDef.A.label");
         Assert.Contains(result.Candidates, c => c.Key == "ThingDef.B.label");
     }
 
