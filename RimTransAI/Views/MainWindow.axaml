@@ -14,10 +14,8 @@
         Height="760"
         MinWidth="1100"
         MinHeight="620"
-        ExtendClientAreaToDecorationsHint="True"
-        ExtendClientAreaTitleBarHeightHint="36"
         Icon="avares://RimTransAI/Assets/RimTrans.ico"
-        WindowDecorations="Full"
+        SystemDecorations="None"
         Background="{DynamicResource SemiColorBackground0}">
 
     <Window.Resources>
@@ -54,6 +52,21 @@
         <Style Selector="Button.toolbar:pointerover /template/ ContentPresenter">
             <Setter Property="Background" Value="{DynamicResource SemiColorFill0}"/>
         </Style>
+        <Style Selector="Button.caption">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Width" Value="46"/>
+            <Setter Property="Height" Value="32"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="CornerRadius" Value="0"/>
+            <Setter Property="Foreground" Value="{DynamicResource SemiColorText2}"/>
+        </Style>
+        <Style Selector="Button.caption:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource SemiColorFill0}"/>
+        </Style>
+        <Style Selector="Button.caption.close:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="#C42B1C"/>
+        </Style>
     </Window.Styles>
 
     <Grid RowDefinitions="36,52,*,Auto">
@@ -72,6 +85,17 @@
                            Foreground="{DynamicResource SemiColorText1}"/>
                 <TextBlock Text="边缘世界智能汉化" FontSize="12" VerticalAlignment="Center"
                            Foreground="{DynamicResource SemiColorText3}"/>
+            </StackPanel>
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                <Button Classes="caption" Click="OnMinimizeClick" ToolTip.Tip="最小化">
+                    <materialIcons:MaterialIcon Kind="WindowMinimize" Width="16" Height="16"/>
+                </Button>
+                <Button Classes="caption" Click="OnMaximizeClick" ToolTip.Tip="最大化/还原">
+                    <materialIcons:MaterialIcon Kind="WindowMaximize" Width="14" Height="14"/>
+                </Button>
+                <Button Classes="caption close" Click="OnCloseClick" ToolTip.Tip="关闭">
+                    <materialIcons:MaterialIcon Kind="Close" Width="16" Height="16"/>
+                </Button>
             </StackPanel>
         </Grid>
 

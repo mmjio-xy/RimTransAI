@@ -11,12 +11,11 @@
         Width="900"
         Height="660"
         WindowStartupLocation="CenterOwner"
-        CanResize="True"
+        CanResize="False"
         MinWidth="760"
         MinHeight="520"
-        WindowDecorations="Full"
-        ExtendClientAreaToDecorationsHint="True"
-        ExtendClientAreaTitleBarHeightHint="36"
+        ShowInTaskbar="False"
+        SystemDecorations="BorderOnly"
         Background="{DynamicResource SemiColorBackground0}">
 
     <Window.Styles>
@@ -34,6 +33,9 @@
         </Style>
     </Window.Styles>
 
+    <Border BorderBrush="#40000000" BorderThickness="1"
+            BoxShadow="0 10 28 0 #40000000"
+            Background="{DynamicResource SemiColorBackground0}">
     <Grid RowDefinitions="36,*,Auto">
 
         <!-- 标题栏 -->
@@ -471,4 +473,5 @@
             </StackPanel>
         </Border>
     </Grid>
+    </Border>
 </Window>

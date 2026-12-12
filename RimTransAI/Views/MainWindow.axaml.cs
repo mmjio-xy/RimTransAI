@@ -24,6 +24,13 @@ public partial class MainWindow : Window
             BeginMoveDrag(e);
     }
 
+    private void OnMinimizeClick(object? sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+
+    private void OnMaximizeClick(object? sender, RoutedEventArgs e) =>
+        WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+
+    private void OnCloseClick(object? sender, RoutedEventArgs e) => Close();
+
     /// <summary>
     /// 点击译文列编辑按钮，弹出编辑窗口。
     /// </summary>
