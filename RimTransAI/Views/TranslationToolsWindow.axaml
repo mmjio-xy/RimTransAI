@@ -1,0 +1,150 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:vm="using:RimTransAI.ViewModels"
+        mc:Ignorable="d"
+        d:DesignWidth="900"
+        d:DesignHeight="640"
+        x:Class="RimTransAI.Views.TranslationToolsWindow"
+        x:DataType="vm:TranslationToolsViewModel"
+        Title="翻译工具"
+        Width="900"
+        Height="640"
+        MinWidth="720"
+        MinHeight="480"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource SemiColorBackground0}">
+
+    <Grid RowDefinitions="Auto,*,Auto" Margin="20">
+        <StackPanel Grid.Row="0" Spacing="4">
+            <TextBlock Text="翻译工具"
+                       Classes="H4"
+                       Theme="{DynamicResource TitleTextBlock}"/>
+            <TextBlock Text="清理语言文件（删除重建）与旧工作簿迁移预览。清理写入前必须确认目标目录。"
+                       Foreground="{DynamicResource SemiColorText3}"/>
+        </StackPanel>
+
+        <TabControl Grid.Row="1" Margin="0,12,0,0">
+            <TabItem Header="清理语言文件">
+                <Grid RowDefinitions="Auto,Auto,*,Auto" Margin="0,10,0,0">
+                    <StackPanel Grid.Row="0" Spacing="4">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <TextBlock Text="语言" VerticalAlignment="Center"/>
+                            <TextBox Text="{Binding Language}" Width="180"/>
+                            <Button Content="目标语言目录"
+                                    Command="{Binding BrowseTargetDirectoryCommand}"
+                                    Theme="{DynamicResource SolidButton}"/>
+                            <TextBlock Text="{Binding TargetLanguagePath}"
+                                       VerticalAlignment="Center"
+                                       Foreground="{DynamicResource SemiColorText3}"
+                                       TextTrimming="CharacterEllipsis"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,8,0,0">
+                            <Button Content="生成 DefInjected 计划"
+                                    Command="{Binding PlanDefInjectedCommand}"
+                                    IsEnabled="{Binding !IsBusy}"
+                                    Theme="{DynamicResource SolidButton}"/>
+                            <Button Content="生成 Keyed 计划"
+                                    Command="{Binding PlanKeyedCommand}"
+                                    IsEnabled="{Binding !IsBusy}"
+                                    Theme="{DynamicResource SolidButton}"/>
+                            <Button Content="写入文件"
+                                    Command="{Binding RequestApplyCommand}"
+                                    IsVisible="{Binding !WaitingForApplyConfirm}"
+                                    IsEnabled="{Binding HasPlan}"
+                                    Theme="{DynamicResource SolidButton}"
+                                    Classes="Warning"/>
+                            <Button Content="确认写入"
+                                    Command="{Binding ConfirmApplyCommand}"
+                                    IsVisible="{Binding WaitingForApplyConfirm}"
+                                    IsEnabled="{Binding !IsBusy}"
+                                    Theme="{DynamicResource SolidButton}"
+                                    Classes="Danger"/>
+                            <Button Content="取消写入"
+                                    Command="{Binding CancelApplyCommand}"
+                                    IsVisible="{Binding WaitingForApplyConfirm}"
+                                    Theme="{DynamicResource TertiaryButton}"/>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <StackPanel Grid.Row="1" Margin="0,10,0,0">
+                        <TextBlock Text="{Binding PlanSummary}" TextWrapping="Wrap"/>
+                        <TextBlock Text="{Binding Status}"
+                                   TextWrapping="Wrap"
+                                   Foreground="{DynamicResource SemiColorText3}"
+                                   Margin="0,4,0,0"/>
+                    </StackPanel>
+
+                    <ListBox Grid.Row="2"
+                             ItemsSource="{Binding PlanFiles}"
+                             Margin="0,8,0,0">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock>
+                                    <Run Text="{Binding RelativePath}"/>
+                                    <Run Text="  （"/>
+                                    <Run Text="{Binding Characters}"/>
+                                    <Run Text=" 字符）"/>
+                                </TextBlock>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </Grid>
+            </TabItem>
+
+            <TabItem Header="旧工作簿迁移预览">
+                <Grid RowDefinitions="Auto,Auto,*" Margin="0,10,0,0">
+                    <StackPanel Grid.Row="0" Spacing="4">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <Button Content="选择旧工作簿"
+                                    Command="{Binding PickLegacyWorkbookCommand}"
+                                    Theme="{DynamicResource SolidButton}"/>
+                            <Button Content="刷新匹配"
+                                    Command="{Binding RefreshMigrationPreviewCommand}"
+                                    Theme="{DynamicResource SolidButton}"/>
+                            <TextBlock Text="{Binding LegacyFileName}"
+                                       VerticalAlignment="Center"
+                                       Foreground="{DynamicResource SemiColorText3}"/>
+                        </StackPanel>
+                        <TextBlock Text="{Binding MigrationSummary}" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                        <TextBlock Text="{Binding MigrationStatus}"
+                                   TextWrapping="Wrap"
+                                   Foreground="{DynamicResource SemiColorText3}"/>
+                    </StackPanel>
+
+                    <DataGrid Grid.Row="2"
+                              ItemsSource="{Binding MigrationRows}"
+                              IsReadOnly="True"
+                              CanUserResizeColumns="True"
+                              GridLinesVisibility="All"
+                              BorderThickness="1"
+                              BorderBrush="{DynamicResource SemiColorBorder}"
+                              Margin="0,8,0,0">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="旧 Key" Binding="{Binding OldKey}" Width="240"/>
+                            <DataGridTextColumn Header="匹配" Binding="{Binding Kind}" Width="80"/>
+                            <DataGridTextColumn Header="候选新键" Binding="{Binding Candidates}" Width="3*"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Grid>
+            </TabItem>
+        </TabControl>
+
+        <StackPanel Grid.Row="2"
+                    Orientation="Horizontal"
+                    HorizontalAlignment="Right"
+                    Spacing="10"
+                    Margin="0,12,0,0">
+            <TextBlock Text="{Binding Status}"
+                       VerticalAlignment="Center"
+                       Foreground="{DynamicResource SemiColorText3}"
+                       MaxWidth="560"
+                       TextTrimming="CharacterEllipsis"/>
+            <Button Content="关闭"
+                    Command="{Binding CloseWindowCommand}"
+                    Theme="{DynamicResource TertiaryButton}"
+                    Width="100"/>
+        </StackPanel>
+    </Grid>
+</Window>

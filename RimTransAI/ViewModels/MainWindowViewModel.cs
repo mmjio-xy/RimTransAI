@@ -264,6 +264,25 @@ public partial class MainWindowViewModel : ViewModelBase
     }
 
     [RelayCommand]
+    private async Task OpenTranslationTools()
+    {
+        var owner = Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop
+            ? desktop.MainWindow
+            : null;
+        if (owner == null)
+            return;
+
+        var viewModel = new TranslationToolsViewModel(
+            _configService.CurrentConfig,
+            () => TranslationItems.Select(item => item.Key).ToList());
+        var window = new TranslationToolsWindow
+        {
+            DataContext = viewModel
+        };
+        await window.ShowDialog(owner);
+    }
+
+    [RelayCommand]
     private async Task OpenBackupManager()
     {
         if (SelectedMod == null)

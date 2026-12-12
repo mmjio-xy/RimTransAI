@@ -208,6 +208,9 @@
                         <Button Content="导入/导出Excel"
                                 Command="{Binding OpenExcelImportExportCommand}"
                                 Theme="{DynamicResource SolidButton}" />
+                        <Button Content="翻译工具"
+                                Command="{Binding OpenTranslationToolsCommand}"
+                                Theme="{DynamicResource SolidButton}" />
                     </StackPanel>
 
                     <DataGrid x:Name="TranslationDataGrid"
