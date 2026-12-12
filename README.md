@@ -328,3 +328,10 @@ dotnet test tests/RimTransAI.LocalTranslator.Tests/RimTransAI.LocalTranslator.Te
 ## 许可证
 
 本项目采用 [GNU GPL v3.0](LICENSE)。
+
+## 国内下载地址
+
+蓝奏云（GitHub 发布包的国内镜像）：
+
+- 地址：https://mmjio.lanzoue.com/b01yory9ij
+- 密码：`i4z8`
