@@ -59,4 +59,35 @@ public sealed class TranslationCleanupServiceTests : IDisposable
         Assert.Throws<NotSupportedException>(() => TranslationCleanupService.Apply(plan, _root));
     }
 #pragma warning restore CS0618
+
+    [Fact]
+    public void ExportToNewDirectory_WritesPlanWithoutTouchingOriginalTree()
+    {
+        var original = Path.Combine(_root, "original");
+        Directory.CreateDirectory(Path.Combine(original, "DefInjected"));
+        var stale = Path.Combine(original, "DefInjected", "Keep.xml");
+        File.WriteAllText(stale, "<stale/>");
+        var plan = new TranslationCleanupOutcome(
+            true,
+            null,
+            [new CleanedTranslationFile("DefInjected/ThingDef/ThingDef.xml", "<LanguageData/>")],
+            []);
+        var destination = Path.Combine(_root, "exported");
+
+        var result = TranslationCleanupService.ExportToNewDirectory(plan, destination);
+
+        Assert.Equal(Path.GetFullPath(destination), result);
+        Assert.True(File.Exists(Path.Combine(destination, "DefInjected", "ThingDef", "ThingDef.xml")));
+        Assert.Equal("<stale/>", File.ReadAllText(stale));
+        Assert.Throws<IOException>(() => TranslationCleanupService.ExportToNewDirectory(plan, destination));
+    }
+
+    [Fact]
+    public void ExportToNewDirectory_RefusesFailedPlan()
+    {
+        var plan = new TranslationCleanupOutcome(false, "缺少译文", [], []);
+
+        Assert.Throws<InvalidOperationException>(
+            () => TranslationCleanupService.ExportToNewDirectory(plan, Path.Combine(_root, "out")));
+    }
 }

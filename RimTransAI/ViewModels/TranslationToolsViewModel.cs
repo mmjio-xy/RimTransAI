@@ -34,6 +34,7 @@ public partial class TranslationToolsViewModel : ViewModelBase
 
     private readonly AppConfig _config;
     private readonly Func<IReadOnlyList<string>> _getCurrentKeys;
+    private readonly Func<IReadOnlyList<TranslationItem>> _getItems;
     private TranslationCleanupOutcome? _plan;
     private string? _legacyWorkbookPath;
     private IReadOnlyList<string> _legacyKeys = [];
@@ -49,16 +50,30 @@ public partial class TranslationToolsViewModel : ViewModelBase
     [ObservableProperty] private string _migrationStatus = "选择旧工作簿后可预览迁移匹配（Unique / Multiple / Unmatched）。";
     [ObservableProperty] private string _migrationSummary = string.Empty;
     [ObservableProperty] private string _legacyFileName = string.Empty;
+    [ObservableProperty] private string _exportDestination = string.Empty;
+    [ObservableProperty] private bool _waitingForExportConfirm;
+    [ObservableProperty] private string _generationDestination = string.Empty;
+    [ObservableProperty] private bool _waitingForGenerationConfirm;
+    [ObservableProperty] private string _generationSummary = string.Empty;
+    [ObservableProperty] private string _generationStatus = "已绑定条目可隔离生成到全新目录；旧缓存无绑定条目会被拒绝。";
 
     public ObservableCollection<CleanupPlanFileRow> PlanFiles { get; } = [];
     public ObservableCollection<MigrationPreviewRow> MigrationRows { get; } = [];
+    public ObservableCollection<GenerationFile> GenerationFiles { get; } = [];
+    public ObservableCollection<string> GenerationProblems { get; } = [];
 
     public bool HasPlan => _plan is { Success: true };
+    private IsolatedGenerationPlan? _generationPlan;
+    public bool HasGenerationPlan => _generationPlan is { CanPublish: true };
 
-    public TranslationToolsViewModel(AppConfig config, Func<IReadOnlyList<string>> getCurrentKeys)
+    public TranslationToolsViewModel(
+        AppConfig config,
+        Func<IReadOnlyList<string>> getCurrentKeys,
+        Func<IReadOnlyList<TranslationItem>>? getItems = null)
     {
         _config = config;
         _getCurrentKeys = getCurrentKeys;
+        _getItems = getItems ?? (() => []);
     }
 
     [RelayCommand]
@@ -153,6 +168,176 @@ public partial class TranslationToolsViewModel : ViewModelBase
         WaitingForApplyConfirm = false;
         Status = "原位写入已禁用（B01）：旧清理入口会递归删除语言目录。请等待 B11 的隔离另存与独立回读。";
         await Task.CompletedTask;
+    }
+
+    /// <summary>B11 §6.1：选择“空父目录”，另存到其下唯一新子目录（禁止合并/覆盖）。</summary>
+    [RelayCommand]
+    private async Task BrowseExportDirectoryAsync()
+    {
+        if (CurrentWindow is null) return;
+        var folders = await CurrentWindow.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+        {
+            Title = "选择空父目录（将新建唯一子目录，不覆盖任何已有内容）",
+            AllowMultiple = false,
+        });
+        var folder = folders.FirstOrDefault();
+        if (folder is null) return;
+        ExportDestination = Path.Combine(folder.Path.LocalPath, $"RimTransAI-export-{DateTime.Now:yyyyMMdd-HHmmss}");
+        Status = $"另存目的（尚不存在）：{ExportDestination}";
+    }
+
+    [RelayCommand]
+    private void RequestExport()
+    {
+        if (_plan is not { Success: true })
+        {
+            WaitingForExportConfirm = false;
+            Status = "请先生成一个成功的清理计划，再另存。";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(ExportDestination))
+        {
+            WaitingForExportConfirm = false;
+            Status = "请先选择另存目的目录。";
+            return;
+        }
+
+        WaitingForExportConfirm = true;
+        Status = $"将在确认后另存到全新目录（不覆盖、不改原语言目录）：{ExportDestination}";
+    }
+
+    [RelayCommand]
+    private void CancelExport() => WaitingForExportConfirm = false;
+
+    [RelayCommand]
+    private async Task ConfirmExportAsync()
+    {
+        if (!WaitingForExportConfirm) return;
+        WaitingForExportConfirm = false;
+        if (_plan is not { Success: true })
+        {
+            Status = "清理计划已失效，请重新生成。";
+            return;
+        }
+
+        IsBusy = true;
+        Status = "正在隔离另存（暂存 → 回读 → 无覆盖发布）…";
+        try
+        {
+            var destination = ExportDestination;
+            var exported = await Task.Run(() => TranslationCleanupService.ExportToNewDirectory(_plan, destination));
+            Status = $"另存成功：{exported}（原语言目录未改动；未执行原位替换）。";
+        }
+        catch (Exception ex)
+        {
+            Status = $"另存失败（未发布任何半套结果）：{ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    /// <summary>B11 §6.2：按写投影规划隔离生成（确认前列出文件、元素与不可写原因）。</summary>
+    [RelayCommand]
+    private void PlanGeneration()
+    {
+        WaitingForGenerationConfirm = false;
+        GenerationFiles.Clear();
+        GenerationProblems.Clear();
+        try
+        {
+            _generationPlan = IsolatedFileGenerator.Plan(_getItems(), Language.Trim());
+            foreach (var file in _generationPlan.Files.OrderBy(file => file.RelativeFile, StringComparer.Ordinal))
+            {
+                GenerationFiles.Add(file);
+            }
+
+            foreach (var problem in _generationPlan.Problems)
+            {
+                GenerationProblems.Add(problem);
+            }
+
+            OnPropertyChanged(nameof(HasGenerationPlan));
+            GenerationSummary =
+                $"生成计划：{_generationPlan.Files.Count} 个元素；问题 {_generationPlan.Problems.Count} 条。" +
+                (_generationPlan.CanPublish ? string.Empty : "存在不可写项，发布被拒绝。");
+            GenerationStatus = "计划已生成（只读）。确认后只发布到全新目录。";
+        }
+        catch (Exception ex)
+        {
+            GenerationStatus = $"生成计划失败：{ex.Message}";
+        }
+    }
+
+    [RelayCommand]
+    private async Task BrowseGenerationDirectoryAsync()
+    {
+        if (CurrentWindow is null) return;
+        var folders = await CurrentWindow.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+        {
+            Title = "选择空父目录（将新建唯一子目录，不覆盖任何已有内容）",
+            AllowMultiple = false,
+        });
+        var folder = folders.FirstOrDefault();
+        if (folder is null) return;
+        GenerationDestination = Path.Combine(folder.Path.LocalPath, $"RimTransAI-generated-{DateTime.Now:yyyyMMdd-HHmmss}");
+        GenerationStatus = $"生成目的（尚不存在）：{GenerationDestination}";
+    }
+
+    [RelayCommand]
+    private void RequestGeneration()
+    {
+        if (_generationPlan is not { CanPublish: true })
+        {
+            WaitingForGenerationConfirm = false;
+            GenerationStatus = "请先生成可发布的计划（无问题项）再确认。";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(GenerationDestination))
+        {
+            WaitingForGenerationConfirm = false;
+            GenerationStatus = "请先选择生成目的目录。";
+            return;
+        }
+
+        WaitingForGenerationConfirm = true;
+        GenerationStatus = $"确认后发布到全新目录：{GenerationDestination}";
+    }
+
+    [RelayCommand]
+    private void CancelGeneration() => WaitingForGenerationConfirm = false;
+
+    [RelayCommand]
+    private async Task ConfirmGenerationAsync()
+    {
+        if (!WaitingForGenerationConfirm) return;
+        WaitingForGenerationConfirm = false;
+        if (_generationPlan is not { CanPublish: true })
+        {
+            GenerationStatus = "计划已失效，请重新生成。";
+            return;
+        }
+
+        IsBusy = true;
+        GenerationStatus = "正在隔离生成（暂存 → 回读 → 无覆盖发布）…";
+        try
+        {
+            var destination = GenerationDestination;
+            await Task.Run(() =>
+                IsolatedFileGenerator.GenerateToNewDirectory(_getItems(), destination, Language.Trim()));
+            GenerationStatus = $"生成成功：{destination}（未改动原语言目录）。";
+        }
+        catch (Exception ex)
+        {
+            GenerationStatus = $"生成失败（未发布半套结果）：{ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
     }
 
     [RelayCommand]

@@ -277,7 +277,8 @@ public partial class MainWindowViewModel : ViewModelBase
 
         var viewModel = new TranslationToolsViewModel(
             _configService.CurrentConfig,
-            () => TranslationItems.Select(item => item.Key).ToList());
+            () => TranslationItems.Select(item => item.Key).ToList(),
+            () => TranslationItems.ToList());
         var window = new TranslationToolsWindow
         {
             DataContext = viewModel

@@ -114,6 +114,55 @@ public static class TranslationCleanupService
             "原位清理写入已禁用：旧 Apply 会递归删除语言目录，可能造成不可恢复的数据损失。" +
             "当前仅提供只读计划；请等待 B11 的已验证计划与隔离发布流程。");
 
+    /// <summary>
+    /// B11 §6.1：把只读清理计划隔离另存到全新目录——同卷暂存 → 写入 → 无覆盖发布。
+    /// 不改动原语言目录，不使用任何原位删除/覆盖；目的已存在直接拒绝。
+    /// </summary>
+    public static string ExportToNewDirectory(TranslationCleanupOutcome plan, string destination)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        ArgumentException.ThrowIfNullOrWhiteSpace(destination);
+        if (!plan.Success)
+        {
+            throw new InvalidOperationException(plan.FailureReason ?? "清理计划失败，拒绝发布。");
+        }
+
+        if (plan.Files.Count == 0)
+        {
+            throw new InvalidOperationException("清理计划没有可发布文件。");
+        }
+
+        var destinationFull = Path.GetFullPath(destination);
+        if (Directory.Exists(destinationFull) || File.Exists(destinationFull))
+        {
+            throw new IOException($"目的已存在，拒绝覆盖：{destinationFull}");
+        }
+
+        var stage = OutputPublisher.CreateStage(destinationFull);
+        try
+        {
+            foreach (var file in plan.Files)
+            {
+                if (!OutputPublisher.TryValidateRelative(stage, file.RelativePath, out var reason))
+                {
+                    throw new InvalidOperationException(reason);
+                }
+
+                var path = Path.Combine(stage, file.RelativePath.Replace('/', Path.DirectorySeparatorChar));
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.WriteAllText(path, file.Content, new UTF8Encoding(false));
+            }
+
+            OutputPublisher.PublishNew(stage, destinationFull);
+            return destinationFull;
+        }
+        catch
+        {
+            OutputPublisher.TryCleanupStage(stage);
+            throw;
+        }
+    }
+
     private static bool TryResolve(AppConfig config, out string gameRoot, out string assemblyPath, out string? failure)
     {
         gameRoot = assemblyPath = string.Empty;
