@@ -247,8 +247,10 @@ public static class StaticLoader
         ArgumentNullException.ThrowIfNull(options);
         ArgumentException.ThrowIfNullOrWhiteSpace(language);
         var root = Path.GetFullPath(options.GameRoot);
+        var version = options.GameVersion ?? ReadVersion(root) ?? "1.7";
         var diagnostics = new List<string>();
-        var (mods, _, _) = ResolveActiveMods(root, options, diagnostics);
+        var (mods, active, activeOrder) = ResolveActiveMods(root, options, diagnostics);
+        var profile = BuildActiveProfile(root, active, activeOrder, options);
 
         var defEntries = new List<TranslatedEntry>();
         var keyedEntries = new List<KeyedEntry>();
@@ -256,10 +258,20 @@ public static class StaticLoader
         var keyedTexts = new Dictionary<string, string>(StringComparer.Ordinal);
 
         foreach (var mod in mods)
-        foreach (var fileSystem in DiscoverLanguageFileSystems(mod.RootPath, language, diagnostics))
         {
-            using (fileSystem)
+            var decision = LoadFolders.SelectGroup(Path.GetFullPath(mod.RootPath), version, profile, diagnostics);
+            var seenSources = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var found = false;
+            foreach (var layer in decision.Layers)
+            foreach (var source in LanguageResolver.DiscoverSources(mod.RootPath, layer, language, mod.PackageId, diagnostics))
             {
+                if (!seenSources.Add(source.ActualName))
+                {
+                    diagnostics.Add($"{mod.PackageId}: 语言 `{language}` 在多个选中层重复，保留高优先级层 `{layer}`。");
+                    continue;
+                }
+                found = true;
+                using var fileSystem = source.FileSystem;
                 var defSet = DefInjectedLanguageLoader.LoadFromFileSystem(fileSystem, language);
                 diagnostics.AddRange(defSet.Diagnostics);
                 foreach (var entry in defSet.Entries)
@@ -286,6 +298,8 @@ public static class StaticLoader
                     keyedEntries.Add(entry);
                 }
             }
+            if (!found)
+                diagnostics.Add($"{mod.PackageId}: 选中加载层内不存在语言 `{language}`（目录或 `{language}.tar`）。");
         }
 
         return new LanguageLoadResult(
@@ -305,14 +319,19 @@ public static class StaticLoader
         ArgumentNullException.ThrowIfNull(options);
         ArgumentException.ThrowIfNullOrWhiteSpace(language);
         var root = Path.GetFullPath(options.GameRoot);
+        var version = options.GameVersion ?? ReadVersion(root) ?? "1.7";
         var (mods, _, _) = ResolveActiveMods(root, options, diagnostics);
         var merged = new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.Ordinal);
 
         foreach (var mod in mods)
-        foreach (var fileSystem in DiscoverLanguageFileSystems(mod.RootPath, language, diagnostics))
         {
-            using (fileSystem)
+            var decision = LoadFolders.SelectGroup(Path.GetFullPath(mod.RootPath), version, null, diagnostics);
+            var seenSources = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var layer in decision.Layers)
+            foreach (var source in LanguageResolver.DiscoverSources(mod.RootPath, layer, language, mod.PackageId, diagnostics))
             {
+                if (!seenSources.Add(source.ActualName)) continue;
+                using var fileSystem = source.FileSystem;
                 foreach (var path in fileSystem.EnumerateFiles()
                              .Where(p => p.StartsWith("Backstories/", StringComparison.OrdinalIgnoreCase) &&
                                          p.EndsWith(".xml", StringComparison.OrdinalIgnoreCase))
@@ -376,34 +395,6 @@ public static class StaticLoader
             .ToArray();
         if (mods.Length == 0) diagnostics.Add("未发现任何含 About/About.xml 的 Mod，或活动列表为空。");
         return (mods, active, activeOrder);
-    }
-
-    private static IEnumerable<IResourceFileSystem> DiscoverLanguageFileSystems(string modRoot, string language, List<string> diagnostics)
-    {
-        var languagesDir = Path.Combine(modRoot, "Languages");
-        if (!Directory.Exists(languagesDir)) yield break;
-
-        var languageDir = Path.Combine(languagesDir, language);
-        if (Directory.Exists(languageDir))
-        {
-            yield return new DiskFileSystem(languageDir);
-            yield break;
-        }
-
-        foreach (var candidate in Directory.EnumerateFiles(languagesDir, "*", SearchOption.TopDirectoryOnly))
-        {
-            var extension = Path.GetExtension(candidate);
-            var isTar = string.Equals(extension, ".tar", StringComparison.OrdinalIgnoreCase);
-            var isZip = string.Equals(extension, ".zip", StringComparison.OrdinalIgnoreCase);
-            if (!isTar && !isZip) continue;
-            var stem = Path.GetFileNameWithoutExtension(candidate);
-            if (!string.Equals(stem, language, StringComparison.OrdinalIgnoreCase) &&
-                !stem.StartsWith(language + " ", StringComparison.OrdinalIgnoreCase)) continue;
-            yield return isTar ? new TarFileSystem(candidate) : new ZipFileSystem(candidate);
-            yield break;
-        }
-
-        diagnostics.Add($"{Path.GetFileName(modRoot)}: 语言目录 `Languages/{language}` 或 `Languages/{language}*.tar|zip` 不存在。");
     }
 
     private static string? ReadVersion(string gameRoot)

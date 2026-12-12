@@ -15,8 +15,90 @@ public sealed record LanguageResolution(
     bool TranslationFolderFound,
     string? FolderPath);
 
+/// <summary>§3.2 语言来源：包内某一加载层里的 `Languages/&lt;name&gt;/` 目录或 `&lt;name&gt;.tar` 精确语言包。</summary>
+public sealed record LanguageSource(string ActualName, IResourceFileSystem FileSystem, bool FromArchive);
+
 public static class LanguageResolver
 {
+    /// <summary>
+    /// §3.2 在指定加载层内发现某语言来源：同层 `Languages/&lt;name&gt;.tar` 遮蔽 `Languages/&lt;name&gt;/`；
+    /// 名称只接受精确名或官方打包形式的“精确名 (显示名)”后缀（官方语言包即此命名），
+    /// 不自动匹配任意前缀、zip 或 `Languages.tar`。坏包隔离并继续其他包。
+    /// </summary>
+    public static IReadOnlyList<LanguageSource> DiscoverSources(
+        string modRoot,
+        string layerRelative,
+        string language,
+        string packageId = "",
+        List<string>? diagnostics = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(modRoot);
+        ArgumentException.ThrowIfNullOrWhiteSpace(language);
+        var layerDir = layerRelative is "" or "." ? modRoot : Path.Combine(modRoot, layerRelative.Replace('/', Path.DirectorySeparatorChar));
+        var languagesDir = Path.Combine(layerDir, "Languages");
+        if (!Directory.Exists(languagesDir)) return [];
+
+        var (actualName, archive, directory) = FindCandidate(languagesDir, language);
+        if (actualName is null) return [];
+        if (archive is not null)
+        {
+            try
+            {
+                return [new LanguageSource(actualName, new TarFileSystem(archive), FromArchive: true)];
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+            {
+                diagnostics?.Add($"{packageId}: 语言包损坏，已隔离 `{archive}`：{ex.Message}");
+                // 遮蔽规则：坏 tar 不回落到被它遮蔽的目录。
+                return [];
+            }
+        }
+
+        return directory is not null
+            ? [new LanguageSource(actualName, new DiskFileSystem(directory), FromArchive: false)]
+            : [];
+    }
+
+    private static (string? ActualName, string? Archive, string? Directory) FindCandidate(string languagesDir, string language)
+    {
+        var directArchive = Path.Combine(languagesDir, language + ".tar");
+        var directDirectory = Path.Combine(languagesDir, language);
+        if (File.Exists(directArchive)) return (language, directArchive, null);
+        if (Directory.Exists(directDirectory)) return (language, null, directDirectory);
+
+        // 官方语言包可带“ (显示名)”后缀，例如 `ChineseSimplified (简体中文).tar`。
+        string? dirName = null;
+        var names = Directory.EnumerateFileSystemEntries(languagesDir, "*", SearchOption.TopDirectoryOnly)
+            .Select(Path.GetFileName)
+            .Where(name => name is not null)
+            .Select(name => name!)
+            .Where(name =>
+            {
+                var isArchive = name.EndsWith(".tar", StringComparison.OrdinalIgnoreCase);
+                var stem = isArchive ? name[..^4] : name;
+                return StripDisplaySuffix(stem).Equals(language, StringComparison.OrdinalIgnoreCase);
+            })
+            .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (names.Count == 0) return (null, null, null);
+
+        // 同名目录与 tar 并存时 tar 遮蔽目录（同一实际名优先取 tar）。
+        var archiveName = names.FirstOrDefault(n => n.EndsWith(".tar", StringComparison.OrdinalIgnoreCase));
+        if (archiveName is not null)
+        {
+            var stem = archiveName[..^4];
+            return (stem, Path.Combine(languagesDir, archiveName), null);
+        }
+        dirName = names[0];
+        return (dirName, null, Path.Combine(languagesDir, dirName));
+    }
+
+    private static string StripDisplaySuffix(string name)
+    {
+        var index = name.IndexOf(" (", StringComparison.Ordinal);
+        return index > 0 && name.EndsWith(")", StringComparison.Ordinal) ? name[..index] : name;
+    }
+
     /// <summary>
     /// 在候选语言目录中按顺序查找第一个存在 `Languages/&lt;language&gt;/&lt;languageFolder&gt;` 的 Mod 语言目录。
     /// <paramref name="candidateLanguages"/> 由调用方按"目标语言、其它安装语言、English"顺序准备。
