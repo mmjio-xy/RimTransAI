@@ -8,7 +8,8 @@ using System.Xml.Linq;
 namespace RimTransAI.Loading;
 
 /// <summary>字段模型提取出的一个候选：建议路径（句柄化）与规范化路径（数字索引）。</summary>
-public sealed record ExtractedField(string Key, string NormalizedKey, string Text, bool IsOptional)
+public sealed record ExtractedField(string Key, string NormalizedKey, string Text, bool IsOptional,
+    ValueKind Kind = ValueKind.Scalar)
 {
     /// <summary>字段对应的 XML 元素（可空）；译文注入时用于把译文写回元素文本。</summary>
     public XElement? Element { get; init; }
@@ -88,7 +89,8 @@ public sealed class FieldPathExtractor
                         slateKey,
                         normalizedPath + "." + field.Name + ".slateRef",
                         slateText,
-                        field.MayTranslate)
+                        field.MayTranslate,
+                        ValueKind.SlateXml)
                     { Element = child });
                 }
                 continue;
@@ -160,7 +162,8 @@ public sealed class FieldPathExtractor
             key,
             normalizedPath + "." + field.Name + suffix,
             text,
-            field.MayTranslate)
+            field.MayTranslate,
+            string.IsNullOrEmpty(suffix) ? ValueKind.Scalar : ValueKind.SlateXml)
         { Element = element });
     }
 
@@ -185,7 +188,8 @@ public sealed class FieldPathExtractor
                 tKey is not null ? defName + "." + tKey : suggestedPath + "." + field.Name + "." + i,
                 normalizedPath + "." + field.Name + "." + i,
                 text,
-                field.MayTranslate)
+                field.MayTranslate,
+                ValueKind.ListItem)
             { Element = items[i] });
         }
     }
@@ -311,12 +315,26 @@ public static class FieldModelDefInjectedExtractor
         var extractor = new FieldPathExtractor(metadata);
         foreach (var field in extractor.Extract(defType, def, activeMods))
         {
+            var path = FieldPath.Parse(field.Key);
+            var key = $"{defType}.{field.Key}";
+            var layer = LoadingKey.LayerOf(source.RelativePath);
+            var binding = new TranslationBinding(
+                TargetId.ForDef(TranslationChannel.DefInjected, defType, defName, path),
+                new KeyForms(key, field.Key, field.Key, field.Key),
+                new AssetRef(source.PackageId, layer, source.RelativePath, source.RelativePath),
+                new OutputRef(source.PackageId, layer, string.Empty, string.Empty),
+                field.Kind);
+            var value = field.Kind == ValueKind.SlateXml
+                ? TranslationValue.SlateXml(field.Text)
+                : new TranslationValue(field.Kind, field.Text);
             yield return new TranslationCandidate(
-                $"{defType}.{field.Key}",
+                key,
                 field.Text,
                 defName,
                 new SourceLocation(source.PackageId, source.RelativePath),
-                marks);
+                marks,
+                Binding: binding,
+                Value: value);
         }
     }
 }

@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using System.Collections.Generic;
+using RimTransAI.Loading;
 
 namespace RimTransAI.Models;
 
@@ -52,4 +53,11 @@ public partial class TranslationItem : ObservableObject
 
     /// <summary>标记的展示形式（空字符串表示无标记）。</summary>
     public string MarkerText => Markers.Count == 0 ? string.Empty : string.Join(", ", Markers);
+
+    // §2.2 结构绑定（可空）：旧缓存缺失时为空，写回前须走 WriteProjection.BindLegacy 唯一定位，
+    // 不允许从展示文本按换行重建整表。
+    public TranslationBinding? Binding { get; init; }
+
+    // §2.2 结构化译文值（可空）：区分标量/列表项/整表/SlateRef 等。
+    public TranslationValue? Value { get; init; }
 }

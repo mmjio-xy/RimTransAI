@@ -45,7 +45,8 @@ public sealed record UnifiedDocument(IReadOnlyList<DocumentNode> Nodes, IReadOnl
 }
 
 public sealed record TranslationCandidate(string Key, string Text, string DefName, SourceLocation Source,
-    IReadOnlyList<OverReport> Marks, string? TKey = null);
+    IReadOnlyList<OverReport> Marks, string? TKey = null,
+    TranslationBinding? Binding = null, TranslationValue? Value = null);
 public sealed record Conflict(string Key, TranslationCandidate Winner, TranslationCandidate Loser);
 public sealed record MergeResult(IReadOnlyList<TranslationCandidate> Items, IReadOnlyList<Conflict> Conflicts);
 
@@ -54,6 +55,15 @@ internal static class LoadingKey
     // File and folder keys are always stored with forward slashes so they stay stable across
     // Windows and Linux hosts and can be compared with StringComparer.Ordinal.
     public static string Normalize(string path) => path.Replace('\\', '/');
+
+    /// <summary>层：相对路径首段若形如版本号（1.7 / 1.6.1）则返回它，否则为空（根层）。</summary>
+    public static string LayerOf(string relativePath)
+    {
+        var first = Normalize(relativePath).Split('/', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+        return first is not null && System.Text.RegularExpressions.Regex.IsMatch(first, @"^\d+\.\d+")
+            ? first
+            : string.Empty;
+    }
 }
 
 public sealed class ModCatalog

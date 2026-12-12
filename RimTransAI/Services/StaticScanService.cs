@@ -43,25 +43,37 @@ public static class StaticScanItemMapper
                 OriginalText = candidate.Text,
                 DefType = dot > 0 ? candidate.Key[..dot] : string.Empty,
                 FilePath = candidate.Source.RelativePath,
+                Version = LoadingKey.LayerOf(candidate.Source.RelativePath),
                 ExtractionReasonCode = usedFieldModel ? DefInjectedFieldModelReason : DefInjectedAstReason,
                 ExtractionSourceContext = $"{candidate.Source.PackageId}/{candidate.Source.RelativePath}",
                 Markers = candidate.Marks
                     .Select(mark => MarkerName(mark.Kind))
                     .Distinct(StringComparer.Ordinal)
                     .ToList(),
+                Binding = candidate.Binding,
+                Value = candidate.Value,
             });
         }
 
         foreach (var entry in result.Keyed)
         {
+            var layer = LoadingKey.LayerOf(entry.Source.RelativePath);
             items.Add(new TranslationItem
             {
                 Key = entry.Key,
                 OriginalText = entry.Text,
                 DefType = "Keyed",
                 FilePath = entry.Source.RelativePath,
+                Version = layer,
                 ExtractionReasonCode = KeyedReason,
                 ExtractionSourceContext = $"{entry.Source.PackageId}/{entry.Source.RelativePath}",
+                Binding = new TranslationBinding(
+                    TargetId.ForKeyed(entry.Key),
+                    new KeyForms(entry.Key, entry.Key, entry.Key, entry.Key),
+                    new AssetRef(entry.Source.PackageId, layer, entry.Source.RelativePath, entry.Source.RelativePath),
+                    new OutputRef(entry.Source.PackageId, layer, string.Empty, string.Empty),
+                    ValueKind.Scalar),
+                Value = TranslationValue.Scalar(entry.Text),
             });
         }
 
