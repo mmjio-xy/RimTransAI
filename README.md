@@ -6,7 +6,7 @@ RimTransAI 是一个用于 RimWorld Mod 汉化的桌面应用。它会扫描 Mod
 
 | 层 | 技术 |
 |---|---|
-| 运行时 | .NET 9 |
+| 运行时 | .NET 10（LTS） |
 | UI 框架 | Avalonia 12 + Semi.Avalonia |
 | 图标 | Material.Icons.Avalonia |
 | MVVM | CommunityToolkit.Mvvm |
@@ -30,7 +30,7 @@ RimTransAI 是一个用于 RimWorld Mod 汉化的桌面应用。它会扫描 Mod
 
 ## 环境要求
 
-- .NET 9 SDK
+- .NET 10 SDK
 - Windows（当前主要验证平台）
 
 ## 版本管理

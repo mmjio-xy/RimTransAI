@@ -24,7 +24,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Setup .NET 9
+      - name: Setup .NET 10
         uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
@@ -62,7 +62,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Setup .NET 9
+      - name: Setup .NET 10
         uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
@@ -136,8 +136,8 @@ jobs:
             $commitLines
             ""
             "### 下载说明"
-            "- 如果没有 .NET 9.0 框架运行时，请下载原生编译版。"
-            "- 如果有 .NET 9.0 框架运行时，请下载 Lite 版本。"
+            "- 如果没有 .NET 10 桌面运行时，请下载原生编译版。"
+            "- 如果有 .NET 10 桌面运行时，请下载 Lite 版本。"
           ) | Out-File -Encoding UTF8 -FilePath changelog.txt
 
           Get-Content changelog.txt
