@@ -39,23 +39,30 @@ public sealed class FieldPathExtractor
         this.metadata = metadata;
     }
 
-    public IReadOnlyList<ExtractedField> Extract(string defType, XElement defElement)
+    public IReadOnlyList<ExtractedField> Extract(string defType, XElement defElement, IReadOnlySet<string>? activeMods = null)
     {
         ArgumentNullException.ThrowIfNull(defElement);
+        // 严格模式：def 根节点条件不满足时整 def 不可见（活动 Mod 未知时 fail-open 保留）。
+        if (ConditionalXml.Evaluate(defElement, activeMods) == ConditionState.Unsatisfied)
+            return Array.Empty<ExtractedField>();
         var type = metadata.Find(defType);
         if (type is null) return Array.Empty<ExtractedField>();
         var defName = (string?)defElement.Element("defName") ?? (string?)defElement.Attribute("Name");
         if (string.IsNullOrWhiteSpace(defName)) return Array.Empty<ExtractedField>();
         var results = new List<ExtractedField>();
-        Walk(defElement, type, defName!, defName!, null, results);
+        Walk(defElement, type, defName!, defName!, null, results, activeMods);
         return results;
     }
 
-    private void Walk(XElement node, TypeMetadata type, string normalizedPath, string suggestedPath, string? tKeyBase, List<ExtractedField> results)
+    private void Walk(
+        XElement node, TypeMetadata type, string normalizedPath, string suggestedPath, string? tKeyBase,
+        List<ExtractedField> results, IReadOnlySet<string>? activeMods)
     {
         foreach (var child in node.Elements())
         {
             if (NonFieldElements.Contains(child.Name.LocalName)) continue;
+            // 官方严格模式跳过 MayRequire 不满足的节点（活动 Mod 未知时 fail-open）。
+            if (ConditionalXml.Evaluate(child, activeMods) == ConditionState.Unsatisfied) continue;
             var field = type.FindField(child.Name.LocalName);
             if (field is null) continue;
             // 1.7 TKey：元素带 TKey 属性时，键路径整体替换为 defName + "." + TKey；
@@ -87,7 +94,7 @@ public sealed class FieldPathExtractor
                     EmitString(child, field, normalizedPath, suggestedPath, childTKey, results);
                     break;
                 case FieldKind.StringCollection:
-                    EmitStringCollection(child, field, normalizedPath, suggestedPath, results);
+                    EmitStringCollection(child, field, normalizedPath, suggestedPath, results, activeMods);
                     break;
                 case FieldKind.CustomType:
                 {
@@ -99,7 +106,7 @@ public sealed class FieldPathExtractor
                         ? metadata.Find(className!) ?? metadata.Find(declaredType)
                         : metadata.Find(declaredType);
                     if (nested is null) break;
-                    Walk(child, nested, normalizedPath + "." + field.Name, suggestedPath + "." + field.Name, childTKey, results);
+                    Walk(child, nested, normalizedPath + "." + field.Name, suggestedPath + "." + field.Name, childTKey, results, activeMods);
                     break;
                 }
                 case FieldKind.CustomTypeCollection:
@@ -107,7 +114,7 @@ public sealed class FieldPathExtractor
                     // 列表元素可带 Class 属性指定具体子类（如 comps 里的 CompApparelReloadable），
                     // 官方 walker 用 li 元素的实际 Class 反序列化，而不是字段声明类型。
                     var defaultType = metadata.Find(field.ElementTypeName!);
-                    var items = child.Elements("li").ToList();
+                    var items = child.Elements("li").WhereSatisfied(activeMods).ToList();
                     var elementType = items
                         .Select(li => (string?)li.Attribute("Class"))
                         .Where(name => !string.IsNullOrWhiteSpace(name))
@@ -125,7 +132,8 @@ public sealed class FieldPathExtractor
                             normalizedPath + "." + field.Name + "." + i,
                             suggestedPath + "." + field.Name + "." + segment,
                             childTKey,
-                            results);
+                            results,
+                            activeMods);
                     }
                     break;
                 }
@@ -155,11 +163,13 @@ public sealed class FieldPathExtractor
     /// TKey 短路径生效；导出键因此是逐元素形态：带 TKey 的节点 → defName + "." + TKey，
     /// 否则 normalized 数字索引（官方 1.7 语言包即如此，如 AnestheticHigh.stages.0 与 GameplayTips.DismissLetters）。
     /// </summary>
-    private void EmitStringCollection(XElement element, TypeFieldMetadata field, string normalizedPath, string suggestedPath, List<ExtractedField> results)
+    private void EmitStringCollection(
+        XElement element, TypeFieldMetadata field, string normalizedPath, string suggestedPath,
+        List<ExtractedField> results, IReadOnlySet<string>? activeMods = null)
     {
         if (field.NoTranslate || field.Unsaved) return;
         var defName = DefNameOf(normalizedPath);
-        var items = element.Elements("li").ToList();
+        var items = element.Elements("li").WhereSatisfied(activeMods).ToList();
         for (var i = 0; i < items.Count; i++)
         {
             var text = textReader.Read(items[i]).Value;
@@ -269,7 +279,8 @@ public sealed class FieldPathExtractor
 /// <summary>把字段模型提取结果转成编辑器用的 <see cref="TranslationCandidate"/> 流。</summary>
 public static class FieldModelDefInjectedExtractor
 {
-    public static IEnumerable<TranslationCandidate> Extract(CollectedXml collected, ITypeMetadataProvider metadata)
+    public static IEnumerable<TranslationCandidate> Extract(
+        CollectedXml collected, ITypeMetadataProvider metadata, IReadOnlySet<string>? activeMods = null)
     {
         ArgumentNullException.ThrowIfNull(collected);
         var root = collected.Document.Root;
@@ -280,7 +291,7 @@ public static class FieldModelDefInjectedExtractor
             if (string.Equals(defType, "Defs", StringComparison.Ordinal)) continue;
             var defName = (string?)def.Element("defName") ?? (string?)def.Attribute("Name");
             if (string.IsNullOrWhiteSpace(defName)) continue;
-            foreach (var candidate in ExtractElement(defType, def, defName!, collected.Source, collected.Marks, metadata))
+            foreach (var candidate in ExtractElement(defType, def, defName!, collected.Source, collected.Marks, metadata, activeMods))
                 yield return candidate;
         }
     }
@@ -288,10 +299,10 @@ public static class FieldModelDefInjectedExtractor
     /// <summary>对单个（继承合并后的）def 元素按 C# 字段模型生成候选。</summary>
     public static IEnumerable<TranslationCandidate> ExtractElement(
         string defType, XElement def, string defName, XmlSource source, IReadOnlyList<OverReport> marks,
-        ITypeMetadataProvider metadata)
+        ITypeMetadataProvider metadata, IReadOnlySet<string>? activeMods = null)
     {
         var extractor = new FieldPathExtractor(metadata);
-        foreach (var field in extractor.Extract(defType, def))
+        foreach (var field in extractor.Extract(defType, def, activeMods))
         {
             yield return new TranslationCandidate(
                 $"{defType}.{field.Key}",

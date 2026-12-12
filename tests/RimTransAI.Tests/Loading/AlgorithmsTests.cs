@@ -42,7 +42,10 @@ public sealed class LoadFoldersTests
     public void SelectVersionList_ReturnsNullWhenNoVersionListOrEmpty()
     {
         Assert.Null(LoadFolders.SelectVersionList(Doc("<loadFolders/>"), "1.7.4990"));
-        Assert.Empty(LoadFolders.SelectVersionList(Doc("<loadFolders><v1.7 IfModActive=\"never\"><li>1.7</li></v1.7></loadFolders>"), "1.7.4990"));
+        // 严格模式：给出明确的活动 Mod 集合（空）时，未满足 IfModActive 的版本组被跳过。
+        var none = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        Assert.Empty(LoadFolders.SelectVersionList(
+            Doc("<loadFolders><v1.7 IfModActive=\"never\"><li>1.7</li></v1.7></loadFolders>"), "1.7.4990", none));
     }
 
     [Fact]

@@ -1,5 +1,8 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using RimTransAI.Loading;
 using RimTransAI.Models;
 
@@ -74,5 +77,80 @@ public sealed class StaticScanService
         var result = StaticLoader.Load(effective);
         var items = StaticScanItemMapper.ToItems(result, effective.Metadata is not null);
         return new StaticScanResult(items, result.Diagnostics, result.GameVersion, result.Folders.Count);
+    }
+
+    private static readonly ConcurrentDictionary<string, (DateTime LastWriteUtc, long Length, CecilTypeMetadataProvider Provider)>
+        MetadataCache = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 主扫描流程入口：以用户配置的 Assembly-CSharp.dll 构建 Cecil 元数据，按“单 Mod 模式”
+    /// （Core + 目标 Mod）执行静态载入。任一前提缺失时返回失败原因，由调用方回退旧流程。
+    /// </summary>
+    public static (StaticScanResult? Result, string? FailureReason) TryScanModFolder(
+        string modPath, AppConfig config, string? assemblyHintDirectory = null)
+    {
+        if (string.IsNullOrWhiteSpace(modPath) || !Directory.Exists(modPath))
+            return (null, $"Mod 目录不存在：{modPath}");
+
+        var assemblyPath = RimWorldAssemblyLocator.Resolve(config.AssemblyCSharpPath, modPath, assemblyHintDirectory);
+        if (assemblyPath is null)
+            return (null, "未定位到 Assembly-CSharp.dll（请在设置中配置路径）");
+
+        var gameRoot = FindGameRoot(assemblyPath);
+        if (gameRoot is null)
+            return (null, $"无法从程序集路径推导游戏根目录：{assemblyPath}");
+
+        CecilTypeMetadataProvider metadata;
+        try
+        {
+            metadata = GetOrCreateMetadata(assemblyPath);
+        }
+        catch (Exception ex)
+        {
+            return (null, $"解析程序集元数据失败：{ex.Message}");
+        }
+
+        try
+        {
+            var options = new StaticLoadOptions(
+                gameRoot,
+                Metadata: metadata,
+                TargetModRoot: Path.GetFullPath(modPath));
+            var result = new StaticScanService(options).Scan();
+            return (result, null);
+        }
+        catch (Exception ex)
+        {
+            return (null, $"静态载入异常：{ex.Message}");
+        }
+    }
+
+    /// <summary>从 Assembly-CSharp.dll 向上找包含 Data/Core 的游戏根目录（1.6/1.7 均为该布局）。</summary>
+    public static string? FindGameRoot(string assemblyPath)
+    {
+        var directory = Path.GetDirectoryName(Path.GetFullPath(assemblyPath));
+        while (!string.IsNullOrEmpty(directory))
+        {
+            if (Directory.Exists(Path.Combine(directory, "Data", "Core"))) return directory;
+            var parent = Path.GetDirectoryName(directory);
+            if (string.IsNullOrEmpty(parent) || string.Equals(parent, directory, StringComparison.OrdinalIgnoreCase))
+                return null;
+            directory = parent;
+        }
+        return null;
+    }
+
+    private static CecilTypeMetadataProvider GetOrCreateMetadata(string assemblyPath)
+    {
+        var info = new FileInfo(assemblyPath);
+        if (MetadataCache.TryGetValue(assemblyPath, out var cached) &&
+            cached.LastWriteUtc == info.LastWriteTimeUtc && cached.Length == info.Length)
+        {
+            return cached.Provider;
+        }
+
+        var provider = CecilTypeMetadataProvider.FromAssemblyPath(assemblyPath);
+        MetadataCache[assemblyPath] = (info.LastWriteTimeUtc, info.Length, provider);
+        return provider;
     }
 }

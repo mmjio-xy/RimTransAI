@@ -34,7 +34,8 @@ public static class LoadFolders
         XDocument loadFolders,
         string gameVersion,
         IReadOnlySet<string>? activeMods = null,
-        Version? firstAssetPackVersion = null)
+        Version? firstAssetPackVersion = null,
+        List<string>? diagnostics = null)
     {
         ArgumentNullException.ThrowIfNull(loadFolders);
         ArgumentException.ThrowIfNullOrWhiteSpace(gameVersion);
@@ -46,21 +47,29 @@ public static class LoadFolders
         if (versionElements.Length == 0) return null;
 
         var floor = firstAssetPackVersion ?? new Version(current.Major, current.Minor);
+        // 活动 Mod 未知（null）时官方 if (IsActive(...)) 无法静态判定：严格模式会失败，
+        // 这里按用户要求 fail-open 保留目录，并给出诊断，而不是静默丢弃。
+        var modsKnown = activeMods is not null;
         var mods = activeMods ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var unknownConditional = 0;
         var entries = new List<string>();
         foreach (var element in versionElements)
         {
             var version = ParseVersion(element.Name.LocalName);
             if (version is null || version < floor || version > current) continue;
             // 版本元素自身也可能带 IfModActive/IfModNotActive：条件不满足时整组不可用（§3.2）。
-            if (!IsActive(element, mods) || HasInactiveConditional(element, mods)) continue;
+            if (modsKnown && (!IsActive(element, mods) || HasInactiveConditional(element, mods))) continue;
+            if (!modsKnown && HasAnyConditional(element)) unknownConditional++;
             foreach (var li in element.Elements().Where(e => e.Name.LocalName == "li"))
             {
-                if (!IsActive(li, mods) || HasInactiveConditional(li, mods)) continue;
+                if (modsKnown && (!IsActive(li, mods) || HasInactiveConditional(li, mods))) continue;
+                if (!modsKnown && HasAnyConditional(li)) unknownConditional++;
                 var value = (li.Value ?? string.Empty).Trim();
                 if (value.Length > 0) entries.Add(value);
             }
         }
+        if (!modsKnown && unknownConditional > 0)
+            diagnostics?.Add($"LoadFolders: 活动 Mod 未知，{unknownConditional} 处 IfModActive/IfModNotActive 条件按 fail-open 保留。");
         return entries;
     }
 
@@ -89,6 +98,9 @@ public static class LoadFolders
 
     private static bool HasInactiveConditional(XElement element, IReadOnlySet<string> mods) =>
         TrySplit(element.Attribute("IfModNotActive")?.Value, out var notActive) && notActive.Any(mods.Contains);
+
+    private static bool HasAnyConditional(XElement element) =>
+        element.Attribute("IfModActive") is not null || element.Attribute("IfModNotActive") is not null;
 
     private static bool TrySplit(string? value, out HashSet<string> result)
     {

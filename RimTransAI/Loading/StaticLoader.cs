@@ -13,7 +13,10 @@ public sealed record StaticLoadOptions(
     IReadOnlyList<string>? LocalModRoots = null,
     IReadOnlySet<string>? ActiveMods = null,
     ITypeMetadataProvider? Metadata = null,
-    string SourceLanguage = "English");
+    string SourceLanguage = "English",
+    // 只载入指定 Mod（其 About/ 根目录）：Core + 该 Mod 两个活动项，用于编辑器“扫描单个 Mod 文件夹”；
+    // 为空时按 ModsConfig 的全量活动列表载入。
+    string? TargetModRoot = null);
 
 public sealed record StaticLoadResult(
     string GameVersion,
@@ -42,7 +45,12 @@ public static class StaticLoader
         var root = Path.GetFullPath(options.GameRoot);
         var version = options.GameVersion ?? ReadVersion(root) ?? "1.7";
         var diagnostics = new List<string>();
-        var (mods, active, _) = ResolveActiveMods(root, options, diagnostics);
+        var (mods, active, activeOrder) = ResolveActiveMods(root, options, diagnostics);
+        // 活动 Mod 已知才做严格 MayRequire 过滤；未知时 fail-open 并记诊断（用户要求"严格模式 + 未知诊断"）。
+        IReadOnlySet<string>? strictMods =
+            options.ActiveMods is not null || (activeOrder?.Count ?? 0) > 0 ? active : null;
+        if (strictMods is null)
+            diagnostics.Add("活动 Mod 未知（无 ModsConfig.xml 且未提供 ActiveMods）：MayRequire 条件按 fail-open 保留。");
 
         var folders = new List<PlannedFolder>();
         var collected = new List<(CollectedXml Xml, int ModOrder)>();
@@ -109,13 +117,22 @@ public static class StaticLoader
         // §2.4：CombineIntoUnifiedXML + ApplyPatches——把所有 def 合并进统一 Defs 文档后按加载顺序应用补丁。
         var mergedRoot = new XElement("Defs");
         var ownership = new Dictionary<XElement, (CollectedXml Xml, int ModOrder)>();
+        var skippedByCondition = 0;
         foreach (var (xml, order) in collected)
         foreach (var element in xml.Document.Root?.Elements() ?? [])
         {
+            // 官方在 def 元素上带 MayRequire 时按活动 Mod 过滤；活动列表未知时 fail-open。
+            if (ConditionalXml.Evaluate(element, strictMods) == ConditionState.Unsatisfied)
+            {
+                skippedByCondition++;
+                continue;
+            }
             var clone = new XElement(element);
             mergedRoot.Add(clone);
             ownership[clone] = (xml, order);
         }
+        if (skippedByCondition > 0)
+            diagnostics.Add($"MayRequire 严格模式：跳过 {skippedByCondition} 个未激活 DLC/Mod 的 def。");
 
         var mergedDocument = new XDocument(mergedRoot);
         var activeNames = mods.Select(m => m.PackageId).ToArray();
@@ -152,8 +169,8 @@ public static class StaticLoader
             if (string.IsNullOrWhiteSpace(defName)) continue; // 无 defName 的 Name 节点是继承模板，不是可翻译 def
             var source = new SourceLocation(def.Source.PackageId, def.Source.RelativePath);
             foreach (var candidate in (options.Metadata is null
-                         ? DefInjectedExtractor.ExtractElement(defType, def.Element, defName!, def.Source, def.Marks)
-                         : FieldModelDefInjectedExtractor.ExtractElement(defType, def.Element, defName!, def.Source, def.Marks, options.Metadata)))
+                         ? DefInjectedExtractor.ExtractElement(defType, def.Element, defName!, def.Source, def.Marks, strictMods)
+                         : FieldModelDefInjectedExtractor.ExtractElement(defType, def.Element, defName!, def.Source, def.Marks, options.Metadata, strictMods)))
             {
                 if (candidates.TryGetValue(candidate.Key, out var existing) &&
                     !string.Equals(existing.Text, candidate.Text, StringComparison.Ordinal))
@@ -232,6 +249,27 @@ public static class StaticLoader
     private static (ModDescriptor[] Mods, IReadOnlySet<string> Active, IReadOnlyList<string>? ActiveOrder) ResolveActiveMods(
         string root, StaticLoadOptions options, List<string> diagnostics)
     {
+        // 单 Mod 模式：Core + 目标 Mod。目标 Mod 需要 Core 才能解析 ParentName 继承与共享类型。
+        if (!string.IsNullOrWhiteSpace(options.TargetModRoot))
+        {
+            var targetRoot = Path.GetFullPath(options.TargetModRoot);
+            var target = ModCatalogBuilder.Build([targetRoot]).FirstOrDefault(m =>
+                string.Equals(Path.GetFullPath(m.RootPath), targetRoot, StringComparison.OrdinalIgnoreCase));
+            if (target is null)
+            {
+                diagnostics.Add($"目标 Mod 缺少有效的 About/About.xml：`{targetRoot}`，按空结果处理。");
+                return ([], new HashSet<string>(StringComparer.OrdinalIgnoreCase), []);
+            }
+
+            var discovered = DiscoverMods(root, options.LocalModRoots ?? []).ToList();
+            var core = discovered.Where(m => string.Equals(m.PackageId, "Ludeon.RimWorld", StringComparison.OrdinalIgnoreCase)).ToList();
+            // 优先使用目标 Mod 自身的目录实例（可能不在游戏 Mods 目录下）。
+            var selectedMods = core.Concat([target]).DistinctBy(m => m.PackageId, StringComparer.OrdinalIgnoreCase).ToArray();
+            var selectedActive = new HashSet<string>(selectedMods.Select(m => m.PackageId), StringComparer.OrdinalIgnoreCase);
+            var selectedOrder = selectedMods.Select(m => m.PackageId).ToArray();
+            return (selectedMods, selectedActive, selectedOrder);
+        }
+
         IReadOnlyList<string>? activeOrder = options.ActiveMods is null
             ? ReadActiveMods(options.ModsConfigPath ?? Path.Combine(root, "ModsConfig.xml"))
             : null;
@@ -311,7 +349,7 @@ public static class StaticLoader
         IEnumerable<string> relative;
         if (loadFoldersPath is not null)
         {
-            var list = LoadFolders.SelectVersionList(XDocument.Load(loadFoldersPath), version, active);
+            var list = LoadFolders.SelectVersionList(XDocument.Load(loadFoldersPath), version, active, null, diagnostics);
             if (list is null)
             {
                 diagnostics.Add($"{mod.PackageId}: LoadFolders.xml 无版本键，按默认目录处理。");
@@ -350,7 +388,8 @@ public static class DefInjectedExtractor
     private static readonly HashSet<string> NonTextFields = new(StringComparer.OrdinalIgnoreCase)
         { "defName", "Class", "Name", "ParentName", "First" };
 
-    public static IEnumerable<TranslationCandidate> Extract(CollectedXml collected)
+    public static IEnumerable<TranslationCandidate> Extract(
+        CollectedXml collected, IReadOnlySet<string>? activeMods = null)
     {
         ArgumentNullException.ThrowIfNull(collected);
         var root = collected.Document.Root;
@@ -361,16 +400,18 @@ public static class DefInjectedExtractor
             if (string.Equals(defType, "Defs", StringComparison.Ordinal)) continue;
             var defName = (string?)def.Element("defName") ?? (string?)def.Attribute("Name");
             if (string.IsNullOrWhiteSpace(defName)) continue;
-            foreach (var candidate in ExtractElement(defType, def, defName!, collected.Source, collected.Marks))
+            foreach (var candidate in ExtractElement(defType, def, defName!, collected.Source, collected.Marks, activeMods))
                 yield return candidate;
         }
     }
 
     /// <summary>对单个（继承合并后的）def 元素生成 AST 路径候选。</summary>
     public static IEnumerable<TranslationCandidate> ExtractElement(
-        string defType, XElement def, string defName, XmlSource source, IReadOnlyList<OverReport> marks)
+        string defType, XElement def, string defName, XmlSource source, IReadOnlyList<OverReport> marks,
+        IReadOnlySet<string>? activeMods = null)
     {
-        foreach (var leaf in Leaves(def, def))
+        if (ConditionalXml.Evaluate(def, activeMods) == ConditionState.Unsatisfied) yield break;
+        foreach (var leaf in Leaves(def, def, activeMods))
         {
             var text = (leaf.Value ?? string.Empty).Trim();
             if (text.Length is 0 or > 400 || !text.Any(char.IsLetter)) continue;
@@ -383,12 +424,13 @@ public static class DefInjectedExtractor
         }
     }
 
-    private static IEnumerable<XElement> Leaves(XElement defRoot, XElement node)
+    private static IEnumerable<XElement> Leaves(XElement defRoot, XElement node, IReadOnlySet<string>? activeMods)
     {
         foreach (var child in node.Elements())
         {
             if (NonTextFields.Contains(child.Name.LocalName)) continue;
-            if (child.HasElements) foreach (var nested in Leaves(defRoot, child)) yield return nested;
+            if (ConditionalXml.Evaluate(child, activeMods) == ConditionState.Unsatisfied) continue;
+            if (child.HasElements) foreach (var nested in Leaves(defRoot, child, activeMods)) yield return nested;
             else yield return child;
         }
     }

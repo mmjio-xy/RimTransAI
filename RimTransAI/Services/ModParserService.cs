@@ -60,6 +60,35 @@ public class ModParserService
         _logger.InfoMessage($"路径: {modPath}");
         _logger.InfoMessage("========================================");
 
+        // 新静态载入引擎优先（M1–M4：LoadFolders → 统一文档 → 补丁 → 继承 → 字段模型）。
+        // 它用 Cecil 读元数据，不要求把 Assembly-CSharp.dll 载入进程；前提缺失时回退旧流程。
+        var staticScan = StaticScanService.TryScanModFolder(modPath, _configService.CurrentConfig);
+        if (staticScan.Result is not null)
+        {
+            var result = staticScan.Result;
+            var defInjectedCount = result.Items.Count(i =>
+                i.ExtractionReasonCode is StaticScanItemMapper.DefInjectedFieldModelReason or StaticScanItemMapper.DefInjectedAstReason);
+            var keyedItemCount = result.Items.Count(i => i.ExtractionReasonCode == StaticScanItemMapper.KeyedReason);
+            LastScanDiagnostics = new ScanDiagnostics
+            {
+                LoadFolderCount = result.FolderCount,
+                DefFileCount = defInjectedCount,
+                KeyedFileCount = keyedItemCount,
+                ExtractedItemCount = result.Items.Count,
+            };
+            _logger.InfoMessage(
+                $"静态载入引擎（字段模型）：游戏版本 {result.GameVersion}，载入目录 {result.FolderCount}，" +
+                $"候选 {result.Items.Count}（DefInjected={defInjectedCount}, Keyed={keyedItemCount}），诊断 {result.Diagnostics.Count}");
+            foreach (var message in result.Diagnostics.Take(20))
+            {
+                _logger.InfoMessage($"  · {message}");
+            }
+            return result.Items.ToList();
+        }
+
+        _logger.InfoMessage($"静态载入引擎不可用：{staticScan.FailureReason}");
+        _logger.InfoMessage("回退旧扫描流程。");
+
         // 第一步：加载类型定义（Core + Mod DLL）
         _logger.InfoMessage("步骤 1/4: 加载类型定义...");
         _reflectionMap = TryAnalyzeModAssemblies(modPath);
