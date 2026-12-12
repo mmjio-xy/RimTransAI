@@ -133,7 +133,7 @@ public static class TranslationFilesCleaner
 
             var document = BuildDefInjectedDocument(matched, unused, seenElements);
             files.Add(new CleanedTranslationFile(
-                Path.Combine("DefInjected", defType, defType + ".xml"),
+                $"DefInjected/{defType}/{defType}.xml",
                 document));
         }
 

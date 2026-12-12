@@ -49,7 +49,7 @@ public sealed class TranslationFilesCleanerTests
         ], Metadata());
 
         var file = Assert.Single(files);
-        Assert.Equal(Path.Combine("DefInjected", "ThingDef", "ThingDef.xml"), file.RelativePath);
+        Assert.Equal("DefInjected/ThingDef/ThingDef.xml", file.RelativePath);
         Assert.Contains("<!-- EN: bed -->", file.Content);
         Assert.Contains("<Bed.label>床</Bed.label>", file.Content);
         Assert.Contains("<!-- UNUSED -->", file.Content);

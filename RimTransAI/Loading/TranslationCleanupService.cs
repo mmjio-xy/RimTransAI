@@ -84,7 +84,7 @@ public static class TranslationCleanupService
             throw new DirectoryNotFoundException($"语言目录不存在：{languageRoot}");
 
         foreach (var topDirectory in plan.Files
-                     .Select(file => file.RelativePath.Split('/')[0])
+                     .Select(file => file.RelativePath.Replace('\\', '/').Split('/')[0])
                      .Distinct(StringComparer.OrdinalIgnoreCase))
         {
             var target = Path.Combine(languageRoot, topDirectory);
@@ -95,7 +95,9 @@ public static class TranslationCleanupService
         var utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
         foreach (var file in plan.Files)
         {
-            var target = Path.Combine(languageRoot, file.RelativePath.Replace('/', Path.DirectorySeparatorChar));
+            var target = Path.Combine(
+                languageRoot,
+                file.RelativePath.Replace('\\', '/').Replace('/', Path.DirectorySeparatorChar));
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             File.WriteAllText(target, file.Content, utf8);
             written.Add(target);
