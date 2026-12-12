@@ -1,3 +1,4 @@
+using Avalonia.Media;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -12,6 +13,7 @@ public partial class MainWindowViewModel : ObservableObject
     private readonly TranslatorSettingsStore _settingsStore;
     private readonly LocalTranslationHost _host;
     private readonly ServiceHealth _health;
+    private TranslatorServiceStatus _status = TranslatorServiceStatus.Stopped;
 
     [ObservableProperty] private string _modelPath = string.Empty;
     [ObservableProperty] private int _port;
@@ -37,6 +39,24 @@ public partial class MainWindowViewModel : ObservableObject
     public string Endpoint => $"http://127.0.0.1:{Port}";
 
     public bool CanEditSettings => !IsServiceRunning && !IsBusy;
+
+    public bool HasStatusDetail => !string.IsNullOrWhiteSpace(StatusDetail);
+
+    public IBrush StatusAccent => _status switch
+    {
+        TranslatorServiceStatus.Loading => new SolidColorBrush(Color.Parse("#B45309")),
+        TranslatorServiceStatus.Ready => new SolidColorBrush(Color.Parse("#15803D")),
+        TranslatorServiceStatus.Failed => new SolidColorBrush(Color.Parse("#DC2626")),
+        _ => new SolidColorBrush(Color.Parse("#64748B"))
+    };
+
+    public IBrush StatusAccentSoft => _status switch
+    {
+        TranslatorServiceStatus.Loading => new SolidColorBrush(Color.Parse("#FEF3C7")),
+        TranslatorServiceStatus.Ready => new SolidColorBrush(Color.Parse("#DCFCE7")),
+        TranslatorServiceStatus.Failed => new SolidColorBrush(Color.Parse("#FEE2E2")),
+        _ => new SolidColorBrush(Color.Parse("#F1F5F9"))
+    };
 
     public void SetModelPath(string path)
     {
@@ -117,6 +137,7 @@ public partial class MainWindowViewModel : ObservableObject
     {
         IsServiceRunning = _host.IsRunning;
         IsModelLoading = snapshot.Status == TranslatorServiceStatus.Loading;
+        _status = snapshot.Status;
         (StatusText, StatusDetail) = snapshot.Status switch
         {
             TranslatorServiceStatus.Loading => ("正在加载模型", snapshot.Detail ?? "请稍候。"),
@@ -124,6 +145,9 @@ public partial class MainWindowViewModel : ObservableObject
             TranslatorServiceStatus.Failed => ("模型加载失败", snapshot.Detail ?? "请检查模型文件和运行环境。"),
             _ => ("服务未启动", "选择模型文件后启动服务。")
         };
+        OnPropertyChanged(nameof(StatusAccent));
+        OnPropertyChanged(nameof(StatusAccentSoft));
+        OnPropertyChanged(nameof(HasStatusDetail));
         OnPropertyChanged(nameof(CanEditSettings));
     }
 }

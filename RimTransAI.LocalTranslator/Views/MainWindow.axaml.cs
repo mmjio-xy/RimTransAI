@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
@@ -22,6 +23,19 @@ public partial class MainWindow : Window
     }
 
     public void AllowClosing() => _allowClose = true;
+
+    private void OnTitleBarPointerPressed(object? sender, PointerPressedEventArgs eventArgs)
+    {
+        if (eventArgs.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        {
+            BeginMoveDrag(eventArgs);
+        }
+    }
+
+    private void OnMinimizeClick(object? sender, RoutedEventArgs eventArgs) =>
+        WindowState = WindowState.Minimized;
+
+    private void OnCloseClick(object? sender, RoutedEventArgs eventArgs) => Hide();
 
     private async void CopyEndpoint_Click(object? sender, RoutedEventArgs eventArgs)
     {

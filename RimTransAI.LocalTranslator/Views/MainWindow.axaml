@@ -5,74 +5,220 @@
         x:Class="RimTransAI.LocalTranslator.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
         Icon="avares://RimTransAI.LocalTranslator/Assets/LocalTranslator.ico"
-        Width="700" Height="560" MinWidth="620" MinHeight="500"
+        Width="720" Height="640" MinWidth="660" MinHeight="600"
         Title="RimTransAI 本地翻译服务"
+        SystemDecorations="None"
+        ExtendClientAreaToDecorationsHint="False"
+        TransparencyLevelHint="Mica, AcrylicBlur, Transparent"
+        Background="Transparent"
         WindowStartupLocation="CenterScreen">
-  <Grid RowDefinitions="Auto,*,Auto" Margin="28" RowSpacing="22">
-    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
-      <StackPanel Spacing="6">
-        <TextBlock FontSize="25" FontWeight="SemiBold" Text="本地翻译服务" />
-        <TextBlock Opacity="0.72" Text="英译简中 · OpenAI 兼容接口 · 仅本机访问" />
-      </StackPanel>
-      <Border Grid.Column="1" Padding="12,7" BorderBrush="{DynamicResource SystemControlForegroundBaseMediumBrush}" BorderThickness="1" CornerRadius="4" VerticalAlignment="Center">
-        <TextBlock FontWeight="SemiBold" Text="{Binding StatusText}" />
+  <Window.Resources>
+    <SolidColorBrush x:Key="LtWindowBg" Color="#F7F8FA" />
+    <SolidColorBrush x:Key="LtCardBg" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="LtCardBorder" Color="#E5E7EB" />
+    <SolidColorBrush x:Key="LtTextPrimary" Color="#111827" />
+    <SolidColorBrush x:Key="LtTextSecondary" Color="#6B7280" />
+    <SolidColorBrush x:Key="LtTextTertiary" Color="#9CA3AF" />
+    <SolidColorBrush x:Key="LtAccent" Color="#2563EB" />
+    <SolidColorBrush x:Key="LtAccentHover" Color="#1D4ED8" />
+    <SolidColorBrush x:Key="LtAccentSoft" Color="#EFF6FF" />
+    <SolidColorBrush x:Key="LtHoverBg" Color="#F1F5F9" />
+    <SolidColorBrush x:Key="LtDanger" Color="#DC2626" />
+  </Window.Resources>
+
+  <Window.Styles>
+    <Style Selector="TextBlock.caption">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{StaticResource LtTextSecondary}" />
+    </Style>
+    <Style Selector="TextBlock.hint">
+      <Setter Property="FontSize" Value="11.5" />
+      <Setter Property="Foreground" Value="{StaticResource LtTextTertiary}" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style Selector="Border.card">
+      <Setter Property="Background" Value="{StaticResource LtCardBg}" />
+      <Setter Property="BorderBrush" Value="{StaticResource LtCardBorder}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Padding" Value="16" />
+    </Style>
+    <Style Selector="Button.caption">
+      <Setter Property="Width" Value="34" />
+      <Setter Property="Height" Value="28" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Foreground" Value="{StaticResource LtTextSecondary}" />
+    </Style>
+    <Style Selector="Button.caption:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{StaticResource LtHoverBg}" />
+    </Style>
+    <Style Selector="Button.caption.close:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="#FEE2E2" />
+    </Style>
+    <Style Selector="Button.caption.close:pointerover TextBlock">
+      <Setter Property="Foreground" Value="{StaticResource LtDanger}" />
+    </Style>
+    <Style Selector="Button.primary">
+      <Setter Property="Background" Value="{StaticResource LtAccent}" />
+      <Setter Property="Foreground" Value="White" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="18,7" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Button.primary:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{StaticResource LtAccentHover}" />
+    </Style>
+    <Style Selector="Button.secondary">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{StaticResource LtTextPrimary}" />
+      <Setter Property="BorderBrush" Value="{StaticResource LtCardBorder}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="16,7" />
+    </Style>
+    <Style Selector="Button.secondary:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{StaticResource LtHoverBg}" />
+    </Style>
+    <Style Selector="TextBox">
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="MinHeight" Value="32" />
+      <Setter Property="FontSize" Value="12.5" />
+    </Style>
+    <Style Selector="NumericUpDown">
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="MinHeight" Value="32" />
+      <Setter Property="FontSize" Value="12.5" />
+    </Style>
+  </Window.Styles>
+
+  <Border Margin="8" CornerRadius="12" Background="{StaticResource LtWindowBg}"
+          BorderBrush="#D8DEE6" BorderThickness="1">
+    <Border.Effect>
+      <DropShadowEffect BlurRadius="18" Opacity="0.18" OffsetX="0" OffsetY="4" Color="#0F172A" />
+    </Border.Effect>
+
+    <Grid RowDefinitions="44,Auto,*,Auto" Margin="0,0,0,0">
+      <!-- 标题栏 -->
+      <Grid Grid.Row="0" ColumnDefinitions="Auto,Auto,*,Auto,Auto" Margin="16,0,10,0" Background="Transparent">
+        <Image Grid.Column="0" Width="18" Height="18" VerticalAlignment="Center"
+               Source="avares://RimTransAI.LocalTranslator/Assets/LocalTranslator.ico" />
+        <TextBlock Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Center" FontSize="12"
+                   Foreground="{StaticResource LtTextSecondary}" Text="RimTransAI 本地翻译服务" />
+        <Grid Grid.Column="2" Background="Transparent" PointerPressed="OnTitleBarPointerPressed" />
+        <Button Grid.Column="3" Classes="caption" Click="OnMinimizeClick" ToolTip.Tip="最小化">
+          <TextBlock Text="—" FontSize="12" VerticalAlignment="Center" HorizontalAlignment="Center" />
+        </Button>
+        <Button Grid.Column="4" Classes="caption close" Click="OnCloseClick" ToolTip.Tip="关闭（继续在托盘运行）">
+          <TextBlock Text="✕" FontSize="12" VerticalAlignment="Center" HorizontalAlignment="Center" />
+        </Button>
+      </Grid>
+
+      <!-- 页头 -->
+      <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="22,8,22,16">
+        <StackPanel Spacing="4">
+          <TextBlock FontSize="23" FontWeight="SemiBold" Foreground="{StaticResource LtTextPrimary}" Text="本地翻译服务" />
+          <TextBlock FontSize="12" Foreground="{StaticResource LtTextSecondary}"
+                     Text="英译简中 · OpenAI 兼容接口 · 仅本机访问" />
+        </StackPanel>
+        <Border Grid.Column="1" VerticalAlignment="Center" CornerRadius="999"
+                Background="{Binding StatusAccentSoft}" Padding="12,6">
+          <StackPanel Orientation="Horizontal" Spacing="7">
+            <Ellipse Width="7" Height="7" Fill="{Binding StatusAccent}" VerticalAlignment="Center" />
+            <TextBlock Text="{Binding StatusText}" FontSize="12" FontWeight="SemiBold"
+                       Foreground="{Binding StatusAccent}" VerticalAlignment="Center" />
+          </StackPanel>
+        </Border>
+      </Grid>
+
+      <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Disabled" Margin="22,0,22,0">
+        <StackPanel Spacing="12">
+          <!-- 服务地址卡片 -->
+          <Border Classes="card" Background="{StaticResource LtAccentSoft}" BorderBrush="#BFDBFE">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+              <controls:LoadingRing Width="26" Height="26" VerticalAlignment="Center"
+                                    IsActive="{Binding IsModelLoading}"
+                                    IsVisible="{Binding IsModelLoading}" />
+              <StackPanel Grid.Column="1" Spacing="3">
+                <TextBlock Classes="caption" Text="服务地址" />
+                <TextBlock FontSize="19" FontWeight="SemiBold" Foreground="{StaticResource LtTextPrimary}"
+                           Text="{Binding Endpoint}" />
+                <TextBlock FontSize="11.5" Foreground="{StaticResource LtTextSecondary}"
+                           Text="{Binding StatusDetail}" IsVisible="{Binding HasStatusDetail}" TextWrapping="Wrap" />
+              </StackPanel>
+              <Button Grid.Column="2" Classes="secondary" Content="复制" Click="CopyEndpoint_Click"
+                      VerticalAlignment="Center" />
+            </Grid>
+          </Border>
+
+          <!-- 模型文件 -->
+          <Border Classes="card">
+            <StackPanel Spacing="10">
+              <StackPanel Spacing="3">
+                <TextBlock FontWeight="SemiBold" FontSize="13" Foreground="{StaticResource LtTextPrimary}"
+                           Text="翻译模型" />
+                <TextBlock Classes="hint" Text="选择 Hy-MT2 的 GGUF 模型文件；文件只在本机加载，不会上传。" />
+              </StackPanel>
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10" IsEnabled="{Binding CanEditSettings}">
+                <TextBox Text="{Binding ModelPath}" PlaceholderText="请选择 Hy-MT2 的 GGUF 模型文件" />
+                <Button Grid.Column="1" Classes="secondary" Click="BrowseModel_Click" Content="浏览…" />
+              </Grid>
+            </StackPanel>
+          </Border>
+
+          <!-- 运行参数 -->
+          <Border Classes="card">
+            <StackPanel Spacing="12">
+              <TextBlock FontWeight="SemiBold" FontSize="13" Foreground="{StaticResource LtTextPrimary}"
+                         Text="运行参数" />
+              <Grid ColumnDefinitions="*,*" ColumnSpacing="16" RowDefinitions="Auto,Auto" RowSpacing="12"
+                    IsEnabled="{Binding CanEditSettings}">
+                <StackPanel Spacing="6">
+                  <TextBlock Classes="caption" Text="本地端口" />
+                  <NumericUpDown Minimum="1" Maximum="65535" Value="{Binding Port}" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Spacing="6">
+                  <TextBlock Classes="caption" Text="上下文长度" />
+                  <NumericUpDown Minimum="512" Maximum="32768" Increment="512" Value="{Binding ContextSize}" />
+                </StackPanel>
+                <StackPanel Grid.Row="1" Spacing="6">
+                  <TextBlock Classes="caption" Text="单条最大输出 Token" />
+                  <NumericUpDown Minimum="1" Maximum="4096" Value="{Binding MaxTokensPerItem}" />
+                </StackPanel>
+                <StackPanel Grid.Row="1" Grid.Column="1" Spacing="6">
+                  <TextBlock Classes="caption" Text="每批最多文本条数" />
+                  <NumericUpDown Minimum="1" Maximum="500" Value="{Binding MaxItemsPerRequest}" />
+                </StackPanel>
+              </Grid>
+              <TextBlock IsVisible="{Binding IsServiceRunning}" Classes="hint"
+                         Text="服务运行期间配置已锁定，停止服务后可修改。" />
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </ScrollViewer>
+
+      <!-- 底部操作栏 -->
+      <Border Grid.Row="3" Background="{StaticResource LtCardBg}" BorderBrush="{StaticResource LtCardBorder}"
+              BorderThickness="0,1,0,0" CornerRadius="0,0,12,12" Padding="22,12">
+        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
+          <StackPanel VerticalAlignment="Center" Spacing="2">
+            <TextBlock FontSize="11.5" Foreground="{StaticResource LtTextSecondary}"
+                       Text="关闭窗口会继续在系统托盘中运行。" />
+            <TextBlock FontSize="11" Foreground="{StaticResource LtTextTertiary}"
+                       Text="配置自动保存到本机，无需手动保存。" />
+          </StackPanel>
+          <Button Grid.Column="1" Classes="secondary" Command="{Binding StopServiceCommand}"
+                  IsEnabled="{Binding IsServiceRunning}" Content="停止服务" VerticalAlignment="Center" />
+          <Button Grid.Column="2" Classes="primary" Command="{Binding StartServiceCommand}"
+                  IsEnabled="{Binding CanEditSettings}" IsDefault="True" Content="启动服务"
+                  VerticalAlignment="Center" />
+        </Grid>
       </Border>
     </Grid>
-
-    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
-      <StackPanel Spacing="18">
-        <Border Padding="16" Background="{DynamicResource SystemControlBackgroundAltHighBrush}" CornerRadius="5">
-          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
-            <controls:LoadingRing Width="30" Height="30" VerticalAlignment="Center"
-                                  IsActive="{Binding IsModelLoading}"
-                                  IsVisible="{Binding IsModelLoading}" />
-            <StackPanel Grid.Column="1" Spacing="6">
-              <TextBlock FontWeight="SemiBold" Text="服务地址" />
-              <TextBlock FontSize="18" Text="{Binding Endpoint}" />
-              <TextBlock Opacity="0.72" Text="{Binding StatusDetail}" TextWrapping="Wrap" />
-            </StackPanel>
-            <Button Grid.Column="2" VerticalAlignment="Center" Click="CopyEndpoint_Click" Content="复制" />
-          </Grid>
-        </Border>
-
-        <StackPanel Spacing="8" IsEnabled="{Binding CanEditSettings}">
-          <TextBlock FontWeight="SemiBold" Text="模型文件" />
-          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
-            <TextBox Text="{Binding ModelPath}" PlaceholderText="请选择 Hy-MT2 的 GGUF 模型文件" />
-            <Button Grid.Column="1" Click="BrowseModel_Click" Content="浏览" />
-          </Grid>
-        </StackPanel>
-
-        <Grid ColumnDefinitions="*,*" ColumnSpacing="16" IsEnabled="{Binding CanEditSettings}">
-          <StackPanel Spacing="8">
-            <TextBlock FontWeight="SemiBold" Text="本地端口" />
-            <NumericUpDown Minimum="1" Maximum="65535" Value="{Binding Port}" />
-          </StackPanel>
-          <StackPanel Grid.Column="1" Spacing="8">
-            <TextBlock FontWeight="SemiBold" Text="上下文长度" />
-            <NumericUpDown Minimum="512" Maximum="32768" Increment="512" Value="{Binding ContextSize}" />
-          </StackPanel>
-        </Grid>
-
-        <Grid ColumnDefinitions="*,*" ColumnSpacing="16" IsEnabled="{Binding CanEditSettings}">
-          <StackPanel Spacing="8">
-            <TextBlock FontWeight="SemiBold" Text="单条最大输出 Token" />
-            <NumericUpDown Minimum="1" Maximum="4096" Value="{Binding MaxTokensPerItem}" />
-          </StackPanel>
-          <StackPanel Grid.Column="1" Spacing="8">
-            <TextBlock FontWeight="SemiBold" Text="每批最多文本条数" />
-            <NumericUpDown Minimum="1" Maximum="500" Value="{Binding MaxItemsPerRequest}" />
-          </StackPanel>
-        </Grid>
-
-        <TextBlock IsVisible="{Binding IsServiceRunning}" Opacity="0.72" Text="服务运行期间配置已锁定。停止服务后可修改。" />
-      </StackPanel>
-    </ScrollViewer>
-
-    <Grid Grid.Row="2" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
-      <TextBlock VerticalAlignment="Center" Opacity="0.68" Text="关闭窗口会继续在系统托盘中运行。" />
-      <Button Grid.Column="1" Command="{Binding StopServiceCommand}" IsEnabled="{Binding IsServiceRunning}" Content="停止服务" />
-      <Button Grid.Column="2" Command="{Binding StartServiceCommand}" IsEnabled="{Binding CanEditSettings}" IsDefault="True" Content="启动服务" />
-    </Grid>
-  </Grid>
+  </Border>
 </Window>

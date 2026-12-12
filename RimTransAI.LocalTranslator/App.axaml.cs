@@ -69,7 +69,7 @@ public partial class App : Application
         menu.Add(new NativeMenuItemSeparator());
         menu.Add(exitItem);
 
-        using var iconStream = AssetLoader.Open(new Uri("avares://RimTransAI.LocalTranslator/Assets/RimTrans.ico"));
+        using var iconStream = AssetLoader.Open(new Uri("avares://RimTransAI.LocalTranslator/Assets/LocalTranslator.ico"));
         _trayIcon = new TrayIcon
         {
             Icon = new WindowIcon(iconStream),

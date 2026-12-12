@@ -264,7 +264,7 @@
                     </ListBox>
 
                     <!-- Mod 信息与依赖 -->
-                    <Expander Grid.Row="3" IsExpanded="False" IsVisible="{Binding HasModInfo}"
+                    <Expander Grid.Row="3" IsExpanded="True" IsVisible="{Binding HasModInfo}"
                               HorizontalContentAlignment="Stretch"
                               Margin="0,4,0,0">
                         <Expander.Header>
