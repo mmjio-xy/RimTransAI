@@ -1,0 +1,147 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Xml.Linq;
+using RimTransAI.Loading;
+using Xunit;
+
+namespace RimTransAI.Tests.Loading;
+
+public sealed class FieldPathExtractorTests
+{
+    private sealed class FakeProvider : ITypeMetadataProvider
+    {
+        private readonly Dictionary<string, TypeMetadata> types = new(StringComparer.Ordinal);
+
+        public FakeProvider Add(TypeMetadata type) { types[type.FullName] = type; return this; }
+        public FakeProvider Add(string fullName, params TypeFieldMetadata[] fields) =>
+            Add(new TypeMetadata(fullName, false, fields));
+        public TypeMetadata? Find(string typeName)
+        {
+            if (types.TryGetValue(typeName, out var type)) return type;
+            var suffix = "." + typeName;
+            foreach (var pair in types)
+            {
+                if (pair.Key.EndsWith(suffix, StringComparison.Ordinal)) return pair.Value;
+            }
+            return null;
+        }
+    }
+
+    private static TypeFieldMetadata Field(
+        string name,
+        FieldKind kind = FieldKind.String,
+        string? elementType = null,
+        bool noTranslate = false,
+        bool unsaved = false,
+        bool mayTranslate = false,
+        bool mustTranslate = false,
+        bool isDefReference = false,
+        int? handlePriority = null,
+        params string[] aliases) =>
+        new()
+        {
+            Name = name,
+            FieldTypeName = kind == FieldKind.String ? "System.String" : (elementType ?? name),
+            Kind = kind,
+            ElementTypeName = elementType,
+            NoTranslate = noTranslate,
+            Unsaved = unsaved,
+            MayTranslate = mayTranslate,
+            MustTranslate = mustTranslate,
+            IsDefReference = isDefReference,
+            HasTranslationHandle = handlePriority is not null,
+            TranslationHandlePriority = handlePriority ?? 0,
+            LoadAliases = aliases,
+        };
+
+    private static readonly FakeProvider Provider = new FakeProvider()
+        .Add("RimWorld.SimpleDef", Field("label", mustTranslate: true))
+        .Add("RimWorld.AliasDef", Field("realName", aliases: ["legacyName"]))
+        .Add("RimWorld.SkipDef", Field("noTranslate", noTranslate: true), Field("hidden", unsaved: true), Field("label", mustTranslate: true))
+        .Add("RimWorld.ListDef", Field("lines", FieldKind.StringCollection, mustTranslate: true))
+        .Add("RimWorld.DefRefDef", Field("kind", isDefReference: true), Field("label", mustTranslate: true))
+        .Add("RimWorld.ThoughtStage",
+            Field("label", mustTranslate: true),
+            Field("untranslatedLabel", unsaved: true, handlePriority: 100))
+        .Add("RimWorld.ThoughtDef", Field("stages", FieldKind.CustomTypeCollection, "RimWorld.ThoughtStage"));
+
+    private static XElement Load(string xml) => XElement.Parse(xml);
+
+    [Fact]
+    public void ExtractsStringFieldPath()
+    {
+        var fields = new FieldPathExtractor(Provider).Extract("SimpleDef", Load("<SimpleDef><defName>A</defName><label>Hello world</label></SimpleDef>"));
+        var field = Assert.Single(fields);
+        Assert.Equal("A.label", field.Key);
+        Assert.Equal("A.label", field.NormalizedKey);
+        Assert.Equal("Hello world", field.Text);
+    }
+
+    [Fact]
+    public void MapsLoadAliasElementToRealFieldName()
+    {
+        var fields = new FieldPathExtractor(Provider).Extract("AliasDef", Load("<AliasDef><defName>B</defName><legacyName>Old text</legacyName></AliasDef>"));
+        Assert.Equal("B.realName", Assert.Single(fields).Key);
+    }
+
+    [Fact]
+    public void SkipsNoTranslateAndUnsavedFields()
+    {
+        var fields = new FieldPathExtractor(Provider).Extract("SkipDef", Load("<SkipDef><defName>C</defName><noTranslate>x</noTranslate><hidden>y</hidden><label>Shown</label></SkipDef>"));
+        Assert.Equal("C.label", Assert.Single(fields).Key);
+    }
+
+    [Fact]
+    public void SkipsDefReferenceFields()
+    {
+        var fields = new FieldPathExtractor(Provider).Extract("DefRefDef", Load("<DefRefDef><defName>D</defName><kind>Foo</kind><label>Bar baz</label></DefRefDef>"));
+        Assert.Equal("D.label", Assert.Single(fields).Key);
+    }
+
+    [Fact]
+    public void EmitsSingleKeyForStringCollection()
+    {
+        var fields = new FieldPathExtractor(Provider).Extract("ListDef", Load("<ListDef><defName>E</defName><lines><li>one</li><li>two</li></lines></ListDef>"));
+        var field = Assert.Single(fields);
+        Assert.Equal("E.lines", field.Key);
+        Assert.Equal("one\ntwo", field.Text);
+    }
+
+    [Fact]
+    public void UsesTranslationHandleForListElements()
+    {
+        var xml = Load("""
+            <ThoughtDef>
+              <defName>F</defName>
+              <stages>
+                <li><label>anesthetic wooziness</label></li>
+                <li><label>另一段</label></li>
+              </stages>
+            </ThoughtDef>
+            """);
+        var fields = new FieldPathExtractor(Provider).Extract("ThoughtDef", xml);
+        Assert.Equal(2, fields.Count);
+        Assert.Equal("F.stages.anesthetic_wooziness.label", fields[0].Key);
+        Assert.Equal("F.stages.0.label", fields[0].NormalizedKey);
+        Assert.Equal("F.stages.1.label", fields[1].Key, ignoreCase: false);
+    }
+
+    [Fact]
+    public void AppendsIndexSuffixForDuplicateHandles()
+    {
+        var xml = Load("""
+            <ThoughtDef>
+              <defName>G</defName>
+              <stages>
+                <li><label>same</label></li>
+                <li><label>same</label></li>
+              </stages>
+            </ThoughtDef>
+            """);
+        var fields = new FieldPathExtractor(Provider).Extract("ThoughtDef", xml);
+        // 官方 GetBestHandleWithIndexForListElement：同一列表内重复句柄统一追加 "-"+出现序号（0 基）。
+        Assert.Equal("G.stages.same-0.label", fields[0].Key);
+        Assert.Equal("G.stages.same-1.label", fields[1].Key);
+    }
+}

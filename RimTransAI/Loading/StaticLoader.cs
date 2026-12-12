@@ -11,7 +11,8 @@ public sealed record StaticLoadOptions(
     string? GameVersion = null,
     string? ModsConfigPath = null,
     IReadOnlyList<string>? LocalModRoots = null,
-    IReadOnlySet<string>? ActiveMods = null);
+    IReadOnlySet<string>? ActiveMods = null,
+    ITypeMetadataProvider? Metadata = null);
 
 public sealed record StaticLoadResult(
     string GameVersion,
@@ -54,7 +55,9 @@ public static class StaticLoader
                 using var fs = new DiskFileSystem(folder.FullPath);
                 var prefix = folder.RelativePath == "." ? string.Empty : folder.RelativePath;
                 foreach (var collected in new XmlCollector().CollectFromFileSystem(fs, mod.PackageId, prefix))
-                foreach (var candidate in DefInjectedExtractor.Extract(collected))
+                foreach (var candidate in (options.Metadata is null
+                             ? DefInjectedExtractor.Extract(collected)
+                             : FieldModelDefInjectedExtractor.Extract(collected, options.Metadata)))
                 {
                     if (candidates.TryGetValue(candidate.Key, out var existing) &&
                         !string.Equals(existing.Text, candidate.Text, StringComparison.Ordinal))
