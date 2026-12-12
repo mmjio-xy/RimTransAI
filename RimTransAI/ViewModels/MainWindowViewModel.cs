@@ -24,6 +24,7 @@ public partial class MainWindowViewModel : ViewModelBase
     private const string InitialLogMessage = "就绪。请先在设置页配置 Mod 来源目录。";
     private readonly ConfigService _configService;
     private readonly FileGeneratorService _fileGeneratorService;
+    private readonly TranslationWriteService _translationWriteService;
     private readonly TranslationExcelService _translationExcelService;
     private readonly LlmService _llmService;
     private readonly ModParserService _modParserService;
@@ -138,13 +139,17 @@ public partial class MainWindowViewModel : ViewModelBase
         _operationLogBuffer = new OperationLogBuffer(capacity: 500);
         var reflectionAnalyzer = new ReflectionAnalyzer();
         _configService = new ConfigService();
+        _backupService = new BackupService(_configService);
         _modParserService = new ModParserService(reflectionAnalyzer, _configService);
         _llmService = new LlmService();
         _fileGeneratorService = new FileGeneratorService();
+        _translationWriteService = new TranslationWriteService(
+            _fileGeneratorService,
+            _backupService,
+            _configService);
         _translationExcelService = new TranslationExcelService();
         _batchingService = new BatchingService();
         _modInfoService = new ModInfoService();
-        _backupService = new BackupService(_configService);
         _workspaceService = new WorkspaceService(_modInfoService, new IconCatalogService());
 
         InitializeCollections();
@@ -167,6 +172,10 @@ public partial class MainWindowViewModel : ViewModelBase
         _modParserService = modParserService;
         _llmService = llmService;
         _fileGeneratorService = fileGeneratorService;
+        _translationWriteService = new TranslationWriteService(
+            fileGeneratorService,
+            backupService,
+            configService);
         _translationExcelService = translationExcelService;
         _configService = configService;
         _batchingService = batchingService;
@@ -948,108 +957,64 @@ public partial class MainWindowViewModel : ViewModelBase
 
         try
         {
-            _logger.LogUserInformation("开始生成翻译文件，共 {ItemCount} 条翻译项", _allItems.Count);
-            var generationResult = await Task.Run(() =>
-                _fileGeneratorService.GenerateFilesDetailed(_currentModPath, targetLang, _allItems));
-            int count = generationResult.SuccessfulFileCount;
-            int deletedCount = generationResult.DeletedFileCount;
-            int changedCount = generationResult.ChangedFileCount;
+            _logger.LogUserInformation("开始保存翻译文件，共 {ItemCount} 条翻译项", _allItems.Count);
+            var modName = _currentModName ?? SelectedMod.Name;
+            var packageId = _currentPackageId ?? "UnknownMod";
+            var outcome = await Task.Run(() =>
+                _translationWriteService.Save(_currentModPath, modName, packageId, targetLang, _allItems));
 
-            var shadowedArchives = generationResult.ShadowedArchives;
-            var hasWriteFailures = generationResult.FailedFileCount > 0 || generationResult.FailedNodeCount > 0;
-
-            LogOutput = changedCount == 0 && generationResult.IsCompleteSuccess
-                ? "没有需要写入或删除的翻译文件。"
-                : generationResult.IsCompleteSuccess
-                    ? $"保存成功！生成 {count} 个文件，删除 {deletedCount} 个旧文件。"
-                    : !hasWriteFailures && shadowedArchives.Count > 0
-                        ? $"已生成 {count} 个文件，删除 {deletedCount} 个旧文件；但目标语言目录存在 .tar 压缩包，游戏不会读取本次输出。"
-                        : $"部分保存成功：生成 {count} 个文件，删除 {deletedCount} 个旧文件，另有失败项。";
-
-            if (shadowedArchives.Count > 0)
+            if (outcome.Aborted)
             {
-                LogOutput += "\n1.7 引擎优先读取 Languages 下的语言 .tar，散文件会被忽略：" +
-                             "\n  " + string.Join("\n  ", shadowedArchives) +
-                             "\n请备份后删除或重命名该压缩包，再重新生成。";
+                LogOutput = outcome.AbortReason ?? "保存已中止。";
+                _logger.LogUserWarning("保存已中止：{Reason}", LogOutput);
+                return;
+            }
+
+            if (outcome.RolledBack)
+            {
+                LogOutput = $"保存失败，已回滚到写入前状态：失败文件 {outcome.FailedFiles} 个、失败节点 {outcome.FailedNodes} 个。";
+                if (outcome.RollbackErrors.Count > 0)
+                {
+                    LogOutput += $"\n回滚过程中另有 {outcome.RollbackErrors.Count} 个问题，请查看日志或使用备份管理恢复。";
+                    _logger.LogUserError(
+                        null,
+                        "回滚过程中出现 {RollbackErrorCount} 个问题：{RollbackErrors}",
+                        outcome.RollbackErrors.Count,
+                        string.Join("; ", outcome.RollbackErrors));
+                }
+
+                _logger.LogUserError(
+                    null,
+                    "翻译文件保存失败并已回滚：失败文件 {FailedFileCount} 个、失败节点 {FailedNodeCount} 个",
+                    outcome.FailedFiles,
+                    outcome.FailedNodes);
+                return;
+            }
+
+            var wroteAnything = outcome.GeneratedFiles + outcome.DeletedFiles > 0;
+            LogOutput = wroteAnything
+                ? $"保存成功！生成 {outcome.GeneratedFiles} 个文件，删除 {outcome.DeletedFiles} 个旧文件。"
+                : "没有需要写入或删除的翻译文件。";
+
+            if (outcome.BackupPaths.Count > 0)
+            {
+                LogOutput += $"\n已创建 {outcome.BackupPaths.Count} 个写前备份，可在备份管理中恢复。";
+            }
+
+            if (outcome.ShadowedArchives.Count > 0)
+            {
+                LogOutput += "\n注意：目标语言目录存在 .tar 压缩包，1.7 引擎会优先读取压缩包，散文件不会生效：\n  "
+                             + string.Join("\n  ", outcome.ShadowedArchives);
                 _logger.LogUserWarning(
-                    "目标语言目录被 .tar 压缩包遮蔽，本次生成的散文件不会生效（{ArchiveCount} 个）：{Archives}",
-                    shadowedArchives.Count,
-                    string.Join("; ", shadowedArchives));
+                    "目标语言目录被 .tar 压缩包遮蔽，本次生成的散文件不会生效（{ArchiveCount} 个）",
+                    outcome.ShadowedArchives.Count);
             }
 
-            IReadOnlyList<string> backupPaths = [];
-            var backupVersionCount = generationResult.SuccessfulVersions.Count;
-            var autoBackupEnabled = _configService.CurrentConfig.EnableAutoBackup;
-            if (changedCount > 0 && backupVersionCount > 0)
-            {
-                backupPaths = await Task.Run(() =>
-                {
-                    string packageId = _currentPackageId ?? "UnknownMod";
-                    string modName = _currentModName ?? SelectedMod.Name;
-
-                    return _backupService.BackupTranslationFolders(
-                        _currentModPath,
-                        modName,
-                        packageId,
-                        generationResult.SuccessfulVersions,
-                        targetLang);
-                });
-            }
-
-            if (backupPaths.Count > 0)
-            {
-                LogOutput += $"\n已自动创建 {backupPaths.Count} 个版本备份。";
-            }
-            else if (changedCount > 0 && autoBackupEnabled)
-            {
-                LogOutput += "\n自动备份未创建，请查看日志确认目标目录。";
-            }
-
-            if (changedCount == 0 && generationResult.IsCompleteSuccess)
-            {
-                _logger.LogUserWarning("没有需要写入或删除的翻译文件");
-            }
-            else if (generationResult.IsCompleteSuccess)
-            {
-                if (!autoBackupEnabled)
-                {
-                    _logger.LogUserSuccess(
-                        "翻译文件保存完成：生成 {GeneratedFileCount} 个，删除 {DeletedFileCount} 个；自动备份未启用",
-                        count,
-                        deletedCount);
-                }
-                else if (backupPaths.Count == backupVersionCount)
-                {
-                    _logger.LogUserSuccess(
-                        "翻译文件保存完成：生成 {GeneratedFileCount} 个，删除 {DeletedFileCount} 个；已创建 {BackupCount} 个版本备份",
-                        count,
-                        deletedCount,
-                        backupPaths.Count);
-                }
-                else
-                {
-                    _logger.LogUserWarning(
-                        "翻译文件保存完成：生成 {GeneratedFileCount} 个，删除 {DeletedFileCount} 个；自动备份仅创建 {CreatedBackupCount}/{ExpectedBackupCount} 个",
-                        count,
-                        deletedCount,
-                        backupPaths.Count,
-                        backupVersionCount);
-                }
-            }
-            else
-            {
-                _logger.LogUserWarning(
-                    "翻译文件部分保存成功：生成 {SuccessfulFileCount} 个，删除 {DeletedFileCount} 个，失败文件 {FailedFileCount} 个，失败节点 {FailedNodeCount} 个",
-                    generationResult.SuccessfulFileCount,
-                    generationResult.DeletedFileCount,
-                    generationResult.FailedFileCount,
-                    generationResult.FailedNodeCount);
-            }
-        }
-        catch (NotSupportedException ex)
-        {
-            LogOutput = $"原位写入已被安全封口阻止：{ex.Message}";
-            _logger.LogUserWarning("原位生成写入已被 B01 安全封口阻止：{ErrorMessage}", ex.Message);
+            _logger.LogUserSuccess(
+                "翻译文件保存完成：生成 {GeneratedFileCount} 个，删除 {DeletedFileCount} 个，写前备份 {BackupCount} 个",
+                outcome.GeneratedFiles,
+                outcome.DeletedFiles,
+                outcome.BackupPaths.Count);
         }
         catch (Exception ex)
         {

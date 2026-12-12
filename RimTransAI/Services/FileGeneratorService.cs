@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Xml.Linq;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -38,30 +39,21 @@ public class FileGeneratorService
         _logger = logger ?? NullLogger<FileGeneratorService>.Instance;
     }
 
-    private static void ThrowInPlaceGenerationDisabled() =>
-        throw new NotSupportedException(
-            "原位生成写入已禁用：旧 FileGeneratorService 会直接改写 Mod 语言目录、删除排除文件，且失败时可能留下空文档。" +
-            "隔离生成（全新目录）+ 独立回读 + 无覆盖发布的写流程尚未接入；当前仅可扫描与导出翻译表。");
-
     /// <summary>
-    /// 旧原位写入入口（B01 安全封口）：调用即抛 <see cref="NotSupportedException"/>，保留签名用于兼容与告警测试。
+    /// 生成翻译文件（兼容入口，返回成功文件数）。写盘前由 <see cref="TranslationWriteService"/> 负责备份与回滚。
     /// </summary>
     public int GenerateFiles(string modRootPath, string targetLang, IEnumerable<TranslationItem> items) =>
         GenerateFilesDetailed(modRootPath, targetLang, items).SuccessfulFileCount;
 
     /// <summary>
-    /// 旧原位写入入口（B01 安全封口）：调用即抛 <see cref="NotSupportedException"/>，零写入。
+    /// 生成翻译文件并返回详细结果。只写确定的目标文件（原子替换），不删除无关文件；
+    /// 每个文件写盘后做回读校验，校验失败计为失败文件，由调用方决定回滚。
     /// </summary>
     public FileGenerationResult GenerateFilesDetailed(
         string modRootPath,
         string targetLang,
         IEnumerable<TranslationItem> items)
     {
-        _ = modRootPath;
-        _ = targetLang;
-        _ = items;
-        ThrowInPlaceGenerationDisabled();
-
         var sourceItems = items.ToList();
         if (sourceItems.Count == 0)
         {
@@ -110,6 +102,7 @@ public class FileGeneratorService
                 {
                     if (allGroupItems.Any(item => item.IsExcluded) && File.Exists(targetPath))
                     {
+                        EnsureTargetUnderRoot(modRootPath, targetPath);
                         var fileInfo = new FileInfo(targetPath);
                         if (fileInfo.IsReadOnly)
                         {
@@ -139,6 +132,8 @@ public class FileGeneratorService
                     Directory.CreateDirectory(dir);
                 }
 
+                EnsureTargetUnderRoot(modRootPath, targetPath);
+
                 if (File.Exists(targetPath))
                 {
                     var fileInfo = new FileInfo(targetPath);
@@ -154,14 +149,16 @@ public class FileGeneratorService
                         .OrderBy(x => ParseStringsLineIndex(x.Key))
                         .Select(x => x.TranslatedText)
                         .ToList();
-                    File.WriteAllLines(targetPath, lines);
+                    WriteLinesAtomically(targetPath, lines);
+                    VerifyStringsFile(targetPath, groupItems);
                 }
                 else
                 {
                     var doc = isBackstoryFile
                         ? BuildBackstoryDocument(groupItems, () => failedNodeCount++)
                         : BuildLanguageDataDocument(groupItems, () => failedNodeCount++);
-                    doc.Save(targetPath);
+                    WriteDocumentAtomically(doc, targetPath);
+                    VerifyDocumentFile(targetPath, groupItems, isBackstoryFile);
                 }
 
                 successfulFileCount++;
@@ -253,7 +250,10 @@ public class FileGeneratorService
         return result;
     }
 
-    private string DetermineOutputPath(string modRoot, string originalPath, string defType, string version, string targetLang)
+    /// <summary>
+    /// 由条目来源与版本推算目标语言文件路径（写盘与回读校验共用）。
+    /// </summary>
+    internal static string? DetermineOutputPath(string modRoot, string originalPath, string defType, string version, string targetLang)
     {
         var contentRoot = string.IsNullOrEmpty(version) ? modRoot : Path.Combine(modRoot, version);
 
@@ -266,6 +266,11 @@ public class FileGeneratorService
         var normalizedPath = (originalPath ?? string.Empty)
             .Replace('\\', Path.DirectorySeparatorChar)
             .Replace('/', Path.DirectorySeparatorChar);
+        // 相对路径也按包含目录处理，保证 "Keyed/xxx.xml" 之类的来源能命中目录分支。
+        if (!normalizedPath.StartsWith(Path.DirectorySeparatorChar))
+        {
+            normalizedPath = Path.DirectorySeparatorChar + normalizedPath;
+        }
 
         // 处理 Strings（名称池等 .txt 文件，保持相对子目录结构）
         var stringsPattern = $"{Path.DirectorySeparatorChar}Strings{Path.DirectorySeparatorChar}";
@@ -331,8 +336,146 @@ public class FileGeneratorService
             return Path.Combine(contentRoot, "Languages", targetLang, "Keyed", "Generated_Code.xml");
         }
 
-        // 兜底
+    // 兜底
         return Path.Combine(contentRoot, "Languages", targetLang, "Keyed", "Misc_Generated.xml");
+    }
+
+    /// <summary>写盘安全闸：目标文件必须位于 Mod 根目录之内，防止路径穿越写出 Mod。</summary>
+    private static void EnsureTargetUnderRoot(string modRoot, string targetPath)
+    {
+        var root = Path.GetFullPath(modRoot).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                   + Path.DirectorySeparatorChar;
+        var full = Path.GetFullPath(targetPath);
+        if (!full.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException($"输出路径越界，已拒绝写入：{targetPath}");
+        }
+    }
+
+    /// <summary>先写临时文件再原子替换，避免写入失败留下半截文档。</summary>
+    private static void WriteDocumentAtomically(XDocument doc, string targetPath)
+    {
+        var tempPath = targetPath + ".rimtransai.tmp";
+        try
+        {
+            using (var stream = new MemoryStream())
+            {
+                doc.Save(stream);
+                File.WriteAllBytes(tempPath, stream.ToArray());
+            }
+
+            File.Move(tempPath, targetPath, overwrite: true);
+        }
+        finally
+        {
+            if (File.Exists(tempPath))
+            {
+                File.Delete(tempPath);
+            }
+        }
+    }
+
+    /// <summary>Keyed Strings 纯文本文件的原子写入。</summary>
+    private static void WriteLinesAtomically(string targetPath, IReadOnlyList<string> lines)
+    {
+        var tempPath = targetPath + ".rimtransai.tmp";
+        try
+        {
+            File.WriteAllLines(tempPath, lines, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            File.Move(tempPath, targetPath, overwrite: true);
+        }
+        finally
+        {
+            if (File.Exists(tempPath))
+            {
+                File.Delete(tempPath);
+            }
+        }
+    }
+
+    /// <summary>写盘后回读：确认每个条目的键与译文都真实落盘（防“写成功但内容丢失”）。</summary>
+    private static void VerifyDocumentFile(
+        string targetPath,
+        IReadOnlyList<TranslationItem> items,
+        bool isBackstoryFile)
+    {
+        if (!File.Exists(targetPath))
+        {
+            throw new InvalidOperationException($"回读校验失败：文件不存在 {targetPath}");
+        }
+
+        var descendants = XDocument.Load(targetPath).Descendants().ToList();
+        foreach (var item in items)
+        {
+            if (string.IsNullOrWhiteSpace(item.Key))
+            {
+                continue;
+            }
+
+            if (isBackstoryFile)
+            {
+                SplitBackstoryKey(item.Key, out var identifier, out var fieldName);
+                var mappedField = MapBackstoryFieldName(fieldName);
+                if (string.IsNullOrWhiteSpace(identifier) || string.IsNullOrWhiteSpace(mappedField))
+                {
+                    continue;
+                }
+
+                var container = descendants.FirstOrDefault(element =>
+                    string.Equals(element.Name.LocalName, identifier, StringComparison.OrdinalIgnoreCase));
+                var valueElement = container?.Elements().FirstOrDefault(element =>
+                    string.Equals(element.Name.LocalName, mappedField, StringComparison.OrdinalIgnoreCase));
+                if (valueElement == null || !string.Equals(valueElement.Value, item.TranslatedText, StringComparison.Ordinal))
+                {
+                    throw new InvalidOperationException($"回读校验失败：缺少或内容不一致 {item.Key}");
+                }
+
+                continue;
+            }
+
+            var element = descendants.FirstOrDefault(candidate =>
+                string.Equals(candidate.Name.LocalName, item.Key, StringComparison.OrdinalIgnoreCase));
+            if (element == null)
+            {
+                throw new InvalidOperationException($"回读校验失败：缺少键 {item.Key}");
+            }
+
+            if (item.IsListReplacement)
+            {
+                var expectedLines = (item.TranslatedText ?? string.Empty)
+                    .Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    .Where(line => !string.IsNullOrWhiteSpace(line))
+                    .ToArray();
+                var actualLines = element.Elements("li").Select(li => li.Value).ToArray();
+                if (!actualLines.SequenceEqual(expectedLines, StringComparer.Ordinal))
+                {
+                    throw new InvalidOperationException($"回读校验失败：列表内容不一致 {item.Key}");
+                }
+            }
+            else if (!string.Equals(element.Value, item.TranslatedText, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException($"回读校验失败：内容不一致 {item.Key}");
+            }
+        }
+    }
+
+    /// <summary>Strings 文本文件写盘后回读校验。</summary>
+    private static void VerifyStringsFile(string targetPath, IReadOnlyList<TranslationItem> items)
+    {
+        if (!File.Exists(targetPath))
+        {
+            throw new InvalidOperationException($"回读校验失败：文件不存在 {targetPath}");
+        }
+
+        var lines = File.ReadAllLines(targetPath);
+        foreach (var item in items)
+        {
+            var index = ParseStringsLineIndex(item.Key);
+            if (index < 0 || index >= lines.Length || !string.Equals(lines[index], item.TranslatedText, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException($"回读校验失败：Strings 行内容不一致 {item.Key}");
+            }
+        }
     }
 
     private XDocument BuildLanguageDataDocument(List<TranslationItem> items, Action onNodeFailure)
