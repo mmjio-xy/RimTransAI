@@ -209,6 +209,66 @@ public static class TranslationFilesCleaner
         return RemoveNewlineComments(document.ToString());
     }
 
+    /// <summary>
+    /// 旧式 `Backstories/Backstories.xml` 翻译的重写（官方 `CleanupDefInjectionsForDefType` 对
+    /// BackstoryDef 的追加步骤）：把旧文件里的 title/description 等字段并入
+    /// `DefInjected/BackstoryDef/BackstoryDef.xml`；找不到 def 的条目进 UNUSED 注释区。
+    /// </summary>
+    public static IReadOnlyList<CleanedTranslationFile> CleanBackstories(
+        XDocument mergedDefs,
+        IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> legacyTranslations)
+    {
+        ArgumentNullException.ThrowIfNull(mergedDefs);
+        ArgumentNullException.ThrowIfNull(legacyTranslations);
+
+        var templates = new Dictionary<string, XElement>(StringComparer.Ordinal);
+        foreach (var element in mergedDefs.Root?.Elements() ?? [])
+        {
+            if (!string.Equals(element.Name.LocalName, "BackstoryDef", StringComparison.Ordinal)) continue;
+            if ((string?)element.Element("defName") is { Length: > 0 } name) templates[name] = element;
+        }
+
+        var entries = new List<(string Key, string? English, string Text)>();
+        var unused = new List<(string Key, string Text)>();
+        foreach (var (defName, fields) in legacyTranslations.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        {
+            foreach (var field in LegacyBackstoryTranslations.Fields)
+            {
+                if (!fields.TryGetValue(field, out var text) || string.IsNullOrWhiteSpace(text)) continue;
+                var key = defName + "." + field;
+                if (!templates.TryGetValue(defName, out var template))
+                {
+                    unused.Add((key, text));
+                    continue;
+                }
+                entries.Add((key, (string?)template.Element(field), text));
+            }
+        }
+
+        if (entries.Count == 0 && unused.Count == 0) return [];
+
+        var root = new XElement("LanguageData");
+        foreach (var (key, english, text) in entries)
+        {
+            if (!IsValidElementName(key)) continue;
+            if (!string.IsNullOrEmpty(english))
+                root.Add(new XComment(" EN: " + SanitizeComment(english.Replace("\n", "\\n")) + " "));
+            root.Add(new XElement(key, text));
+        }
+
+        if (unused.Count > 0)
+        {
+            root.Add(new XComment(" UNUSED "));
+            foreach (var (key, text) in unused)
+            {
+                if (!IsValidElementName(key)) continue;
+                root.Add(new XElement(key, text));
+            }
+        }
+
+        return [new CleanedTranslationFile("DefInjected/BackstoryDef/BackstoryDef.xml", FormatDocument(root))];
+    }
+
     private static string? MatchTranslation(
         IReadOnlyDictionary<string, string> translations,
         HashSet<string> matchedKeys,

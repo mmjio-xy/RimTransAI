@@ -73,6 +73,29 @@ public static class TranslationCleanupService
     }
 
     /// <summary>
+    /// 旧式 `Backstories/Backstories.xml` 翻译的清理规划：读取旧文件，按当前 BackstoryDef 字段
+    /// 重写为 `DefInjected/BackstoryDef/BackstoryDef.xml`；找不到 def 的条目进 UNUSED。
+    /// </summary>
+    public static TranslationCleanupOutcome PlanBackstories(AppConfig config, string language)
+    {
+        if (!TryResolve(config, out var gameRoot, out _, out var failure))
+            return new TranslationCleanupOutcome(false, failure, [], []);
+
+        var options = new StaticLoadOptions(gameRoot);
+        var load = StaticLoader.Load(options);
+        if (load.MergedDefs is null)
+            return new TranslationCleanupOutcome(false, "加载结果缺少合并后的 Defs 文档。", [], load.Diagnostics);
+
+        var diagnostics = load.Diagnostics.ToList();
+        var legacy = StaticLoader.LoadLegacyBackstoryTranslations(options, language, diagnostics);
+        if (legacy.Count == 0)
+            return new TranslationCleanupOutcome(false, $"语言 `{language}` 下没有旧式 Backstories 翻译。", [], diagnostics);
+
+        var files = TranslationFilesCleaner.CleanBackstories(load.MergedDefs, legacy);
+        return new TranslationCleanupOutcome(true, null, files, diagnostics);
+    }
+
+    /// <summary>
     /// 把清理计划落盘到语言目录：先删除计划涉及的顶层目录（`DefInjected/`、`Keyed/`），再写入全部文件。
     /// 与官方行为一致——清理是「删除重建」而非「就地修改」，因此调用方必须先确认（官方会提示禁用 Mod / 解包）。
     /// </summary>

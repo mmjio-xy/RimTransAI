@@ -288,6 +288,46 @@ public static class StaticLoader
             diagnostics);
     }
 
+    /// <summary>
+    /// 读取旧式 `Languages/&lt;language&gt;/Backstories/Backstories.xml` 翻译（官方 BackstoryDef 注入来源，
+    /// 1.7 官方中文包已不再提供；保留给旧 Mod/旧语言包做清理迁移）。
+    /// </summary>
+    public static IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> LoadLegacyBackstoryTranslations(
+        StaticLoadOptions options, string language, List<string> diagnostics)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentException.ThrowIfNullOrWhiteSpace(language);
+        var root = Path.GetFullPath(options.GameRoot);
+        var (mods, _, _) = ResolveActiveMods(root, options, diagnostics);
+        var merged = new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.Ordinal);
+
+        foreach (var mod in mods)
+        foreach (var fileSystem in DiscoverLanguageFileSystems(mod.RootPath, language, diagnostics))
+        {
+            using (fileSystem)
+            {
+                foreach (var path in fileSystem.EnumerateFiles()
+                             .Where(p => p.StartsWith("Backstories/", StringComparison.OrdinalIgnoreCase) &&
+                                         p.EndsWith(".xml", StringComparison.OrdinalIgnoreCase))
+                             .OrderBy(p => p, StringComparer.Ordinal))
+                {
+                    try
+                    {
+                        using var stream = fileSystem.Open(path);
+                        foreach (var (defName, fields) in LegacyBackstoryTranslations.Parse(XDocument.Load(stream)))
+                            merged[defName] = fields;
+                    }
+                    catch (Exception ex) when (ex is IOException or System.Xml.XmlException)
+                    {
+                        diagnostics.Add($"读取旧式 Backstories 翻译失败：`{path}`：{ex.Message}");
+                    }
+                }
+            }
+        }
+
+        return merged;
+    }
+
     private static (ModDescriptor[] Mods, IReadOnlySet<string> Active, IReadOnlyList<string>? ActiveOrder) ResolveActiveMods(
         string root, StaticLoadOptions options, List<string> diagnostics)
     {
