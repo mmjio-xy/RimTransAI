@@ -170,9 +170,13 @@ public static class StaticLoader
             var defName = (string?)def.Element.Element("defName");
             if (string.IsNullOrWhiteSpace(defName)) continue; // 无 defName 的 Name 节点是继承模板，不是可翻译 def
             var source = new SourceLocation(def.Source.PackageId, def.Source.RelativePath);
+            // §3：def 元素本身带 MayRequire 系列条件时，其候选标注 conditional（已满足或活动列表未知时仍在结果中）。
+            var marks = ConditionalXml.HasConditions(def.Element)
+                ? def.Marks.Append(new OverReport(OverReportKind.Conditional, defName!)).ToArray()
+                : def.Marks;
             foreach (var candidate in (options.Metadata is null
-                         ? DefInjectedExtractor.ExtractElement(defType, def.Element, defName!, def.Source, def.Marks, strictMods)
-                         : FieldModelDefInjectedExtractor.ExtractElement(defType, def.Element, defName!, def.Source, def.Marks, options.Metadata, strictMods)))
+                         ? DefInjectedExtractor.ExtractElement(defType, def.Element, defName!, def.Source, marks, strictMods)
+                         : FieldModelDefInjectedExtractor.ExtractElement(defType, def.Element, defName!, def.Source, marks, options.Metadata, strictMods)))
             {
                 if (candidates.TryGetValue(candidate.Key, out var existing) &&
                     !string.Equals(existing.Text, candidate.Text, StringComparison.Ordinal))

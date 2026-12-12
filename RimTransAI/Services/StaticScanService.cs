@@ -19,6 +19,17 @@ public static class StaticScanItemMapper
     public const string DefInjectedAstReason = "DefInjected.AstPath";
     public const string KeyedReason = "Keyed.Leaf";
 
+    /// <summary>§3 五类多报标记的稳定名称（写入 Excel「标记」列，供筛选与统计）。</summary>
+    public static string MarkerName(OverReportKind kind) => kind switch
+    {
+        OverReportKind.Conditional => "conditional",
+        OverReportKind.UnknownField => "unknown_field",
+        OverReportKind.FromUnusedVersionFolder => "from_unused_version_folder",
+        OverReportKind.ConflictLoser => "conflict_loser",
+        OverReportKind.PatchMayAdd => "patch_may_add",
+        _ => kind.ToString().ToLowerInvariant(),
+    };
+
     public static List<TranslationItem> ToItems(StaticLoadResult result, bool usedFieldModel)
     {
         ArgumentNullException.ThrowIfNull(result);
@@ -34,6 +45,10 @@ public static class StaticScanItemMapper
                 FilePath = candidate.Source.RelativePath,
                 ExtractionReasonCode = usedFieldModel ? DefInjectedFieldModelReason : DefInjectedAstReason,
                 ExtractionSourceContext = $"{candidate.Source.PackageId}/{candidate.Source.RelativePath}",
+                Markers = candidate.Marks
+                    .Select(mark => MarkerName(mark.Kind))
+                    .Distinct(StringComparer.Ordinal)
+                    .ToList(),
             });
         }
 

@@ -1,4 +1,5 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using System.Collections.Generic;
 
 namespace RimTransAI.Models;
 
@@ -44,4 +45,8 @@ public partial class TranslationItem : ObservableObject
     // 是否为整体列表翻译（标记了 [TranslationCanChangeCount] 的字段）
     // 如果为 true，OriginalText 包含多个列表项（换行分隔），生成时使用 <li> 格式
     public bool IsListReplacement { get; set; } = false;
+
+    // 五类多报标记（conditional / unknown_field / from_unused_version_folder / conflict_loser / patch_may_add）。
+    // 用于 Excel 筛选与统计；空列表表示无标记。
+    public List<string> Markers { get; init; } = [];
 }

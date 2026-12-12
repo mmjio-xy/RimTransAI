@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using RimTransAI.Loading;
+using RimTransAI.Services;
 using Xunit;
 
 namespace RimTransAI.Tests.Loading;
@@ -38,36 +39,33 @@ public sealed class AcceptanceTests
 
         // 官方两代格式归一化后比较：旧导出器的 .li/.slateRef 后缀、comps 段类名、
         // CompProperties_ 前缀等格式差异不算引擎缺口（与官方 walker 的字段路径模型一致）。
-        var expected = languages.DefInjected.ByKey.Keys.Select(NormalizeLegacyKey)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var candidates = result.Candidates.Select(c => NormalizeLegacyKey(c.Key))
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var matched = candidates.Count(expected.Contains);
-        var coverage = (double)matched / expected.Count;
+        var comparison = ScanAcceptanceService.Compare(
+            languages.DefInjected.ByKey.Keys,
+            result.Candidates.Select(candidate => candidate.Key));
         Assert.True(
-            coverage >= MinimumCoverage,
-            $"键空间覆盖率 {coverage:P1}（{matched}/{expected.Count}）低于门槛 {MinimumCoverage:P1}。");
+            comparison.Coverage >= MinimumCoverage,
+            $"键空间覆盖率 {comparison.Coverage:P1}（{comparison.MatchedAfterNormalization}/{comparison.LegacyCount}）低于门槛 {MinimumCoverage:P1}。");
 
-        // 代表键：句柄路径（HediffDef.stages 的元素句柄 + label）与 List&lt;string&gt; 逐元素键。
-        Assert.Contains(expected, k => k.EndsWith(".stages.anesthetic_wooziness.label", StringComparison.Ordinal));
-        Assert.Contains(candidates, k => k.EndsWith(".stages.anesthetic_wooziness.label", StringComparison.Ordinal));
-        Assert.Contains(candidates, k => k.EndsWith(".rulesStrings.0", StringComparison.Ordinal));
+        var candidates = result.Candidates.Select(candidate => candidate.Key).ToArray();
 
-        // SlateRef 深引用：QuestScriptDef 的 TKey 节点 → `TKey.slateRef`，与官方导出器一致。\r\n        var slateSamples = candidates.Where(k => k.Contains("slateRef", StringComparison.Ordinal)).Take(3).ToArray();\r\n        Assert.True(candidates.Any(k => k.EndsWith("LetterLabelQuestExpired.slateRef", StringComparison.Ordinal)), string.Join(" | ", slateSamples));
+        // 代表键：句柄路径（HediffDef.stages 的元素句柄 + label）与 List<string> 逐元素键。
+        Assert.Contains(candidates, key => key.EndsWith(".stages.anesthetic_wooziness.label", StringComparison.Ordinal));
+        Assert.Contains(candidates, key => key.EndsWith(".rulesStrings.0", StringComparison.Ordinal));
 
-        // 句柄路径（§8）：列表元素在 XML 无翻译句柄时回退数字索引，有句柄时用规范化句柄。\r\n        Assert.Contains(candidates, k => k.Contains(".parts.", StringComparison.Ordinal) && k.EndsWith(".customLabel", StringComparison.Ordinal));
-    }
+        // SlateRef 深引用：QuestScriptDef 的 TKey 节点 → `TKey.slateRef`，与官方导出器一致。
+        var slateSamples = candidates.Where(key => key.Contains("slateRef", StringComparison.Ordinal)).Take(3).ToArray();
+        Assert.True(
+            candidates.Any(key => key.EndsWith("LetterLabelQuestExpired.slateRef", StringComparison.Ordinal)),
+            string.Join(" | ", slateSamples));
 
-    /// <summary>官方两代导出器键格式归一化（与 .local/loaderprobe 的 NormalizeLegacyKey 一致）。</summary>
-    private static string NormalizeLegacyKey(string key)
-    {
-        var text = key;
-        if (text.EndsWith(".li", StringComparison.Ordinal)) text = text[..^3];
-        if (text.EndsWith(".slateRef", StringComparison.Ordinal)) text = text[..^9];
-        if (text.EndsWith(".value", StringComparison.Ordinal)) text = text[..^6];
-        text = System.Text.RegularExpressions.Regex.Replace(text, @"\.CompProperties_([A-Za-z0-9]+)\.", ".Comp$1.");
-        text = System.Text.RegularExpressions.Regex.Replace(text, @"\.comps\.[^.]+\.", ".comps.<comp>.");
-        return text;
+        // 句柄路径（§8）：列表元素在 XML 无翻译句柄时回退数字索引，有句柄时用规范化句柄。
+        Assert.Contains(
+            candidates,
+            key => key.Contains(".parts.", StringComparison.Ordinal) && key.EndsWith(".customLabel", StringComparison.Ordinal));
+
+        // 溯源（§10）：候选必须带提取原因与来源上下文。
+        var items = StaticScanItemMapper.ToItems(result, usedFieldModel: true);
+        Assert.Equal(items.Count, ScanAcceptanceService.CountTraceable(items));
     }
 
     /// <summary>仓库内 .local 语料目录（游戏安装 + 官方语言包 + 反编译程序集）的定位。</summary>
@@ -119,5 +117,3 @@ public sealed class AcceptanceTests
         }
     }
 }
-
-

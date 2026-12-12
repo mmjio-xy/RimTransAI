@@ -33,10 +33,42 @@ public sealed class TranslationExcelServiceTests : IDisposable
         await _service.ExportAsync(path, items);
 
         MiniExcel.GetColumns(path, useHeaderRow: true, sheetName: TranslationExcelService.SheetName)
-            .Should().Equal("_RowId", "版本", "Key", "原文", "译文");
+            .Should().Equal("_RowId", "版本", "Key", "原文", "译文", "标记");
         IsInternalIdColumnHidden(path).Should().BeTrue();
         MiniExcel.Query(path, useHeaderRow: true, sheetName: TranslationExcelService.SheetName)
             .Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task ExportAsync_WritesMarkersForConditionalCandidates()
+    {
+        var path = Path.Combine(_tempDirectory, "markers.xlsx");
+        var item = CreateItem("1.7", "A.label", "Alpha", "甲");
+        item.Markers.Add("conditional");
+        item.Markers.Add("conflict_loser");
+
+        await _service.ExportAsync(path, [item]);
+
+        var row = MiniExcel.Query(path, useHeaderRow: true, sheetName: TranslationExcelService.SheetName)
+            .Single() as IDictionary<string, object>;
+        row.Should().NotBeNull();
+        row!["标记"].Should().Be("conditional, conflict_loser");
+    }
+
+    [Fact]
+    public async Task ImportPreview_AcceptsLegacyFiveColumnWorkbook()
+    {
+        var path = Path.Combine(_tempDirectory, "legacy-five-columns.xlsx");
+        var item = CreateItem("1.5", "A.label", "Alpha", "旧译文");
+        WriteWorkbook(path, [CreateExcelRow(item, "新译文")]);
+
+        MiniExcel.GetColumns(path, useHeaderRow: true, sheetName: TranslationExcelService.SheetName)
+            .Should().HaveCount(5);
+        var preview = await _service.CreateImportPreviewAsync(path, [item]);
+
+        preview.Errors.Should().BeEmpty();
+        preview.Updates.Should().ContainSingle();
+        preview.Updates.Single().TranslatedText.Should().Be("新译文");
     }
 
     [Fact]

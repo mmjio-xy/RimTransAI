@@ -44,6 +44,7 @@ public sealed class TranslationExcelService
     public const string KeyColumn = "Key";
     public const string OriginalTextColumn = "原文";
     public const string TranslatedTextColumn = "译文";
+    public const string MarkersColumn = "标记";
 
     private static readonly string[] RequiredColumns =
         [InternalIdColumn, VersionColumn, KeyColumn, OriginalTextColumn, TranslatedTextColumn];
@@ -60,7 +61,8 @@ public sealed class TranslationExcelService
         var isEmpty = table.Rows.Count == 0;
         if (isEmpty)
         {
-            table.Rows.Add(string.Empty, string.Empty, string.Empty, string.Empty, string.Empty);
+            table.Rows.Add(
+                string.Empty, string.Empty, string.Empty, string.Empty, string.Empty, string.Empty);
         }
         await MiniExcel.SaveAsAsync(
             filePath,
@@ -73,7 +75,7 @@ public sealed class TranslationExcelService
             cancellationToken: cancellationToken);
         if (isEmpty)
         {
-            RemoveDataRows(filePath);
+            RemoveDataRows(filePath, table.Columns.Count);
         }
         HideInternalIdColumn(filePath);
     }
@@ -169,6 +171,7 @@ public sealed class TranslationExcelService
         {
             table.Columns.Add(column, typeof(string));
         }
+        table.Columns.Add(MarkersColumn, typeof(string));
 
         foreach (var item in items)
         {
@@ -177,7 +180,8 @@ public sealed class TranslationExcelService
                 item.Version ?? string.Empty,
                 item.Key ?? string.Empty,
                 item.OriginalText ?? string.Empty,
-                item.TranslatedText ?? string.Empty);
+                item.TranslatedText ?? string.Empty,
+                string.Join(", ", item.Markers));
         }
 
         return table;
@@ -325,9 +329,13 @@ public sealed class TranslationExcelService
             return false;
 
         var dimensions = MiniExcel.GetSheetDimensions(filePath);
-        return sheetIndex < dimensions.Count &&
-               dimensions[sheetIndex].Rows.Count == 1 &&
-               dimensions[sheetIndex].Columns.Count == RequiredColumns.Length;
+        if (sheetIndex >= dimensions.Count)
+            return false;
+
+        var columnCount = dimensions[sheetIndex].Columns.Count;
+        return dimensions[sheetIndex].Rows.Count == 1 &&
+            // 兼容旧工作簿（5 列）与新版本（5 列 + 标记列）。
+            (columnCount == RequiredColumns.Length || columnCount == RequiredColumns.Length + 1);
     }
 
     private static string NormalizePath(string? path) =>
@@ -368,7 +376,22 @@ public sealed class TranslationExcelService
         document.Save(output);
     }
 
-    private static void RemoveDataRows(string filePath)
+    private static string ColumnLetter(int columnCount)
+    {
+        // Excel 列号转字母（1→A、26→Z、27→AA），用于仅表头工作表的 dimension。
+        var letter = string.Empty;
+        var number = columnCount;
+        while (number > 0)
+        {
+            var modulo = (number - 1) % 26;
+            letter = (char)('A' + modulo) + letter;
+            number = (number - 1) / 26;
+        }
+
+        return letter;
+    }
+
+    private static void RemoveDataRows(string filePath, int columnCount)
     {
         using var archive = ZipFile.Open(filePath, ZipArchiveMode.Update);
         var entry = archive.GetEntry("xl/worksheets/sheet1.xml")
@@ -385,7 +408,7 @@ public sealed class TranslationExcelService
             .Remove();
         document.Descendants(spreadsheet + "dimension")
             .Single()
-            .SetAttributeValue("ref", "A1:E1");
+            .SetAttributeValue("ref", $"A1:{ColumnLetter(columnCount)}1");
 
         entry.Delete();
         var replacement = archive.CreateEntry("xl/worksheets/sheet1.xml");
