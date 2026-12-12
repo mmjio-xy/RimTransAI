@@ -225,4 +225,37 @@ public sealed class FieldPathExtractorTests
         Assert.Equal("G.stages.same-0.label", fields[0].Key);
         Assert.Equal("G.stages.same-1.label", fields[1].Key);
     }
+
+    [Fact]
+    public void ResolvesLoadAliasAtNestedLevels()
+    {
+        // 官方 DoFieldSearch 对任意被反序列化类型的字段查 LoadAlias（不是仅 def 根节点）。
+        var provider = new FakeProvider()
+            .Add("RimWorld.Inner", Field("text", aliases: ["legacy"]))
+            .Add("RimWorld.AliasHost", Field("inner", FieldKind.CustomType, "RimWorld.Inner"));
+        var xml = Load("<AliasHost><defName>H</defName><inner><legacy>hi</legacy></inner></AliasHost>");
+        var fields = new FieldPathExtractor(provider).Extract("AliasHost", xml);
+        var field = Assert.Single(fields);
+        Assert.Equal("H.inner.text", field.Key);
+        Assert.Equal("H.inner.text", field.NormalizedKey);
+    }
+
+    [Fact]
+    public void PrefersHighestPriorityTranslationHandle()
+    {
+        var provider = new FakeProvider()
+            .Add("RimWorld.HandleItem",
+                Field("label", mustTranslate: true, handlePriority: 10),
+                Field("other", handlePriority: 100))
+            .Add("RimWorld.HandleDef", Field("items", FieldKind.CustomTypeCollection, "RimWorld.HandleItem"));
+        var xml = Load("""
+            <HandleDef>
+              <defName>D</defName>
+              <items><li><other>Top</other><label>low</label></li></items>
+            </HandleDef>
+            """);
+        var fields = new FieldPathExtractor(provider).Extract("HandleDef", xml);
+        // Priority 100 的 other 优先于 Priority 10 的 label。
+        Assert.Equal("D.items.Top.label", fields.Single(f => f.NormalizedKey == "D.items.0.label").Key);
+    }
 }
