@@ -98,4 +98,48 @@ public sealed class DefInheritanceTests
         Assert.Equal(2, result.Count);
         Assert.NotEmpty(diagnostics);
     }
+
+    [Fact]
+    public void InheritFalse_KeepsParentAttributesNotOverridden()
+    {
+        var result = Apply(Input("""
+            <Defs>
+              <ThingDef Name="BaseThing" abstract="True">
+                <label>base</label>
+              </ThingDef>
+              <ThingDef ParentName="BaseThing" Inherit="false">
+                <defName>Child</defName>
+              </ThingDef>
+            </Defs>
+            """, 0));
+        var child = result.Single(d => (string?)d.Element.Element("defName") == "Child").Element;
+        // 官方 Inherit="false" 只替换子节点并追加子属性，父属性保留（游戏同样如此）。
+        Assert.Equal("True", (string?)child.Attribute("abstract"));
+        Assert.Null(child.Element("label"));
+        Assert.Null(child.Attribute("Inherit"));
+    }
+
+    [Fact]
+    public void LaterModParentOnly_IsNotUsed()
+    {
+        var diagnostics = new List<string>();
+        var result = DefInheritance.Apply([
+            Input("<Defs><ThingDef ParentName='Same'><defName>Child</defName><label>child</label></ThingDef></Defs>", 1, "early.xml"),
+            Input("<Defs><ThingDef Name='Same'><label>late</label></ThingDef></Defs>", 2, "late.xml"),
+        ], diagnostics);
+        var child = result.Single(d => (string?)d.Element.Element("defName") == "Child").Element;
+        Assert.Equal("child", (string?)child.Element("label"));
+        Assert.Contains(diagnostics, d => d.Contains("没有可用于节点"));
+    }
+
+    [Fact]
+    public void DuplicateNonListChildren_ReportDiagnostic()
+    {
+        var diagnostics = new List<string>();
+        DefInheritance.Apply([
+            Input("<Defs><ThingDef Name='Base'><label>a</label></ThingDef></Defs>", 0, "base.xml"),
+            Input("<Defs><ThingDef ParentName='Base'><defName>Child</defName><label>b</label><label>c</label></ThingDef></Defs>", 0, "child.xml"),
+        ], diagnostics);
+        Assert.Contains(diagnostics, d => d.Contains("重复 XML 子节点"));
+    }
 }

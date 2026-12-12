@@ -111,13 +111,22 @@ public sealed class DefInheritance
 
         if (node.ModOrder == 0)
         {
-            // Core（ModOrder 0）节点：优先 Core 的父，否则最早加载的父。
-            return candidates.FirstOrDefault(c => c.ModOrder == 0) ?? candidates.OrderBy(c => c.ModOrder).First();
+            // 官方 GetBestParentFor（node.mod == null）：优先 Core 的父，否则取注册顺序中的第一个候选。
+            return candidates.FirstOrDefault(c => c.ModOrder == 0) ?? candidates[0];
         }
 
-        // 非 Core：优先加载顺序 ≤ 本 Mod 的最近父，否则回退最早加载的父（官方回退 Core）。
-        return candidates.Where(c => c.ModOrder <= node.ModOrder).OrderByDescending(c => c.ModOrder).FirstOrDefault()
-               ?? candidates.OrderBy(c => c.ModOrder).First();
+        // 官方：只接受非 Core（mod != null）且加载顺序 ≤ 本 Mod 的最大者；找不到时仅回退 Core，不再回退更晚 Mod。
+        var best = candidates
+            .Where(c => c.ModOrder != 0 && c.ModOrder <= node.ModOrder)
+            .OrderByDescending(c => c.ModOrder)
+            .FirstOrDefault();
+        if (best is not null) return best;
+        var core = candidates.FirstOrDefault(c => c.ModOrder == 0);
+        if (core is null)
+        {
+            diagnostics.Add($"ParentName `{parentName}` 没有可用于节点 `{node.Element.Name.LocalName}`（来源 `{node.Source.RelativePath}`）的父节点（只允许更早加载的 Mod 或 Core），按无父节点处理。");
+        }
+        return core;
     }
 
     private static void Resolve(Node node, List<string> diagnostics)
@@ -137,6 +146,7 @@ public sealed class DefInheritance
                 node.Resolved = new XElement(node.Element);
                 return;
             }
+            CheckDuplicateNodes(node.Element, diagnostics, node.Source.RelativePath);
             if (node.Parent.Resolved is null) Resolve(node.Parent, diagnostics);
             if (node.Parent.Resolved is null)
             {
@@ -153,6 +163,21 @@ public sealed class DefInheritance
         }
     }
 
+    /// <summary>官方 CheckForDuplicateNodes：同一 XML 块内非列表字段出现同名子元素只记录错误，不中止合并。</summary>
+    private static void CheckDuplicateNodes(XElement element, List<string> diagnostics, string sourcePath)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var child in element.Elements())
+        {
+            if (!IsListElement(child) && !seen.Add(child.Name.LocalName))
+            {
+                var host = (string?)element.Attribute(NameAttributeName) ?? element.Name.LocalName;
+                diagnostics.Add($"继承节点 `{host}` 存在重复 XML 子节点 `{child.Name.LocalName}`（来源 `{sourcePath}`）；官方同样只记录错误，合并按最后出现者处理。");
+            }
+            CheckDuplicateNodes(child, diagnostics, sourcePath);
+        }
+    }
+
     /// <summary>
     /// 官方 <c>XmlInheritance.RecursiveNodeCopyOverwriteElements</c> 的移植：
     /// 属性整体替换；子文本覆盖时丢弃父元素；li 或允许重复字段元素追加；其余按名称递归合并。
@@ -162,20 +187,23 @@ public sealed class DefInheritance
         var inherit = (string?)child.Attribute(InheritAttributeName);
         if (string.Equals(inherit, "false", StringComparison.OrdinalIgnoreCase))
         {
+            // 官方 Inherit="false"：清空当前子节点、追加子节点；父属性保留，子属性覆盖（Inherit 除外）。
             current.ReplaceNodes(child.Nodes().Select(CloneNode));
-            current.ReplaceAttributes(child.Attributes()
-                .Where(a => !string.Equals(a.Name.LocalName, InheritAttributeName, StringComparison.Ordinal))
-                .Select(a => new XAttribute(a.Name, a.Value))
-                .ToArray());
+            foreach (var attribute in child.Attributes()
+                         .Where(a => !string.Equals(a.Name.LocalName, InheritAttributeName, StringComparison.Ordinal)))
+            {
+                current.SetAttributeValue(attribute.Name, attribute.Value);
+            }
             return;
         }
 
         current.ReplaceAttributes(child.Attributes().Select(a => new XAttribute(a.Name, a.Value)).ToArray());
 
-        var childText = child.Nodes().OfType<XText>().FirstOrDefault(t => !string.IsNullOrWhiteSpace(t.Value));
+        // 官方取最后一个文本节点（不 Trim；XmlDocument 已丢弃纯空白文本）。
+        var childText = child.Nodes().OfType<XText>().LastOrDefault(t => !string.IsNullOrWhiteSpace(t.Value));
         if (childText is not null)
         {
-            current.ReplaceNodes(new XText(childText.Value.Trim()));
+            current.ReplaceNodes(new XText(childText.Value));
             return;
         }
 
