@@ -19,6 +19,7 @@ public partial class BackupManagerViewModel : ViewModelBase
     private readonly ILogger<BackupManagerViewModel> _logger;
 
     [ObservableProperty] private ObservableCollection<BackupInfoViewModel> _backups = new();
+    [ObservableProperty] private BackupInfoViewModel? _selectedBackup;
     [ObservableProperty] private string _currentPackageId = "";
     [ObservableProperty] private bool _isOnlyCurrentMod = true;
 
@@ -32,6 +33,8 @@ public partial class BackupManagerViewModel : ViewModelBase
     [ObservableProperty] private bool _isSortDescending = true;
 
     public string SortButtonText => IsSortDescending ? "最新优先" : "最早优先";
+    public bool IsBackupSelected => SelectedBackup != null;
+    public string BackupCountText => $"{Backups.Count} 份";
 
     public Window? CurrentWindow { get; set; }
 
@@ -86,7 +89,27 @@ public partial class BackupManagerViewModel : ViewModelBase
         if (success)
         {
             Backups.Remove(backup);
+            OnPropertyChanged(nameof(BackupCountText));
         }
+    }
+
+    [RelayCommand]
+    private async Task DeleteSelected()
+    {
+        if (SelectedBackup == null) return;
+
+        bool confirmed = await ShowConfirmDialog("删除备份",
+            $"确定要删除备份“{SelectedBackup.ModName} {SelectedBackup.VersionDisplay}”吗？\n此操作不可撤销。");
+        if (!confirmed) return;
+
+        DeleteSelectedBackup(SelectedBackup);
+    }
+
+    [RelayCommand]
+    private async Task RestoreSelected()
+    {
+        if (SelectedBackup == null) return;
+        await RestoreBackup(SelectedBackup);
     }
 
     [RelayCommand]
@@ -192,6 +215,64 @@ public partial class BackupManagerViewModel : ViewModelBase
         await msgBox.ShowDialog(CurrentWindow);
     }
 
+    private async Task<bool> ShowConfirmDialog(string title, string message)
+    {
+        if (CurrentWindow == null) return false;
+
+        var result = false;
+        var dialog = new Avalonia.Controls.Window
+        {
+            Title = title,
+            Width = 440,
+            Height = 190,
+            WindowStartupLocation = Avalonia.Controls.WindowStartupLocation.CenterOwner
+        };
+
+        var messageBlock = new Avalonia.Controls.TextBlock
+        {
+            Text = message,
+            TextWrapping = Avalonia.Media.TextWrapping.Wrap
+        };
+
+        var confirmButton = new Avalonia.Controls.Button
+        {
+            Content = "删除",
+            MinWidth = 84
+        };
+        var cancelButton = new Avalonia.Controls.Button
+        {
+            Content = "取消",
+            MinWidth = 84
+        };
+
+        confirmButton.Click += (_, _) =>
+        {
+            result = true;
+            dialog.Close();
+        };
+        cancelButton.Click += (_, _) => dialog.Close();
+
+        dialog.Content = new Avalonia.Controls.StackPanel
+        {
+            Margin = new Avalonia.Thickness(20),
+            Spacing = 18,
+            Children =
+            {
+                messageBlock,
+                new Avalonia.Controls.StackPanel
+                {
+                    Orientation = Avalonia.Layout.Orientation.Horizontal,
+                    HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right,
+                    Spacing = 10,
+                    Children = { cancelButton, confirmButton }
+                }
+            }
+        };
+
+        await dialog.ShowDialog(CurrentWindow);
+        return result;
+    }
+
     [RelayCommand]
     public void Close()
     {
@@ -201,6 +282,11 @@ public partial class BackupManagerViewModel : ViewModelBase
     partial void OnIsOnlyCurrentModChanged(bool value)
     {
         LoadBackups();
+    }
+
+    partial void OnSelectedBackupChanged(BackupInfoViewModel? value)
+    {
+        OnPropertyChanged(nameof(IsBackupSelected));
     }
 
     partial void OnSearchTextChanged(string value)
@@ -279,6 +365,8 @@ public partial class BackupManagerViewModel : ViewModelBase
         {
             Backups.Add(new BackupInfoViewModel(backup));
         }
+
+        OnPropertyChanged(nameof(BackupCountText));
     }
 }
 

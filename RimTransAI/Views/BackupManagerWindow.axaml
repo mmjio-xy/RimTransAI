@@ -2,163 +2,148 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-          xmlns:vm="using:RimTransAI.ViewModels"
-        mc:Ignorable="d" d:DesignWidth="900" d:DesignHeight="600"
+        xmlns:vm="using:RimTransAI.ViewModels"
+        xmlns:materialIcons="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+        mc:Ignorable="d" d:DesignWidth="980" d:DesignHeight="620"
         x:Class="RimTransAI.Views.BackupManagerWindow"
         x:Name="WindowRoot"
         x:DataType="vm:BackupManagerViewModel"
         Title="备份管理"
-        Width="900"
-        Height="600"
+        Width="980"
+        Height="620"
         WindowStartupLocation="CenterOwner"
         CanResize="True"
-        MinWidth="800"
+        MinWidth="820"
         MinHeight="500"
         WindowDecorations="Full"
+        ExtendClientAreaToDecorationsHint="True"
+        ExtendClientAreaTitleBarHeightHint="36"
         Background="{DynamicResource SemiColorBackground0}">
 
-     <Window.Resources>
-         <vm:BackupManagerViewModel x:Key="ViewModel"/>
-     </Window.Resources>
+    <Window.Styles>
+        <Style Selector="DataGridRow.missing">
+            <Setter Property="Background" Value="#22C62828"/>
+        </Style>
+        <Style Selector="DataGridRow.missing:pointerover">
+            <Setter Property="Background" Value="#33C62828"/>
+        </Style>
+    </Window.Styles>
 
-     <Window.Styles>
-         <!-- 备份文件不存在时显示红色背景 -->
-         <Style Selector="DataGridRow.missing">
-             <Setter Property="Background" Value="#33FF6B6B"/>
-         </Style>
-         <Style Selector="DataGridRow.missing:pointerover">
-             <Setter Property="Background" Value="#55FF6B6B"/>
-         </Style>
-         <!-- 排序按钮样式：无边框透明背景 -->
-         <Style Selector="Button.sort-btn">
-             <Setter Property="Background" Value="Transparent"/>
-             <Setter Property="BorderThickness" Value="0"/>
-             <Setter Property="Padding" Value="2"/>
-             <Setter Property="MinWidth" Value="16"/>
-             <Setter Property="MinHeight" Value="16"/>
-             <Setter Property="Opacity" Value="0.4"/>
-         </Style>
-         <Style Selector="Button.sort-btn:pointerover">
-             <Setter Property="Background" Value="Transparent"/>
-             <Setter Property="Opacity" Value="0.7"/>
-         </Style>
-         <Style Selector="Button.sort-btn.active">
-             <Setter Property="Opacity" Value="1"/>
-             <Setter Property="Foreground" Value="{DynamicResource SemiColorPrimary}"/>
-         </Style>
-     </Window.Styles>
+    <Grid RowDefinitions="36,Auto,*,Auto">
 
-     <Grid RowDefinitions="Auto, Auto, *, Auto" Margin="0">
-        <!-- 标题 -->
-        <TextBlock Grid.Row="0"
-                   Text="备份管理"
-                   Classes="H4"
-                   Theme="{DynamicResource TitleTextBlock}"
-                   Margin="25,15,25,10"/>
+        <!-- 标题栏 -->
+        <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" Margin="16,4,10,0"
+              Background="{DynamicResource SemiColorBackground0}"
+              PointerPressed="OnTitleBarPointerPressed">
+            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <materialIcons:MaterialIcon Kind="ArchiveOutline" Width="17" Height="17"
+                                           Foreground="{DynamicResource SemiColorPrimary}"/>
+                <TextBlock Text="备份管理" FontWeight="Bold" FontSize="14"
+                           Foreground="{DynamicResource SemiColorText1}"/>
+                <Border Background="{DynamicResource SemiColorFill0}" CornerRadius="9"
+                        Padding="7,1" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding BackupCountText}" FontSize="11"
+                               Foreground="{DynamicResource SemiColorText3}"/>
+                </Border>
+            </StackPanel>
+            <Button Grid.Column="2" Width="28" Height="28" Padding="0"
+                    Background="Transparent" BorderThickness="0"
+                    Command="{Binding CloseCommand}" ToolTip.Tip="关闭">
+                <materialIcons:MaterialIcon Kind="Close" Width="16" Height="16"
+                                           Foreground="{DynamicResource SemiColorText2}"/>
+            </Button>
+        </Grid>
 
         <!-- 工具栏 -->
-        <Border Grid.Row="1" BorderBrush="{DynamicResource SemiColorBorder}" BorderThickness="0,0,0,1" Padding="25,10,25,10">
-            <Grid ColumnDefinitions="Auto, Auto, *, Auto">
-                <!-- 左侧：原有按钮 -->
-                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="15">
-                    <Button Content="刷新列表"
-                            Command="{Binding RefreshCommand}"
-                            Theme="{DynamicResource OutlineButton}"
-                            Classes="Primary"
-                            Width="100"/>
-                    <Button Content="打开备份目录"
-                            Command="{Binding OpenBackupDirectoryCommand}"
-                            Theme="{DynamicResource OutlineButton}"
-                            Width="120"/>
-                    <Separator Width="1"/>
-                    <CheckBox Content="仅显示当前 Mod"
-                              IsChecked="{Binding IsOnlyCurrentMod}"
-                              VerticalAlignment="Center"/>
-                </StackPanel>
-
-                <!-- 中间：搜索区域 -->
-                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" Margin="20,0,0,0">
-                    <ComboBox SelectedIndex="{Binding SearchTypeIndex}"
-                              Width="110" VerticalAlignment="Center">
-                        <ComboBoxItem>Mod 名称</ComboBoxItem>
-                        <ComboBoxItem>PackageId</ComboBoxItem>
+        <Border Grid.Row="1" BorderBrush="{DynamicResource SemiColorBorder}" BorderThickness="0,0,0,1"
+                Padding="16,8">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <ComboBox SelectedIndex="{Binding SearchTypeIndex}" Width="120" MinHeight="30">
+                        <ComboBoxItem>按 Mod 名称</ComboBoxItem>
+                        <ComboBoxItem>按包名</ComboBoxItem>
                     </ComboBox>
-                    <Grid VerticalAlignment="Center">
+                    <Grid>
                         <TextBox Text="{Binding SearchText}"
-                                 PlaceholderText="输入搜索关键词..."
-                                 Width="200"
-                                 Padding="8,6,28,6"/>
-                        <Button Content="✕" FontSize="10"
-                                Classes="sort-btn"
+                                 PlaceholderText="输入搜索关键词"
+                                 Width="220" MinHeight="30"/>
+                        <Button Content="✕" FontSize="10" Classes="sort-btn"
+                                Background="Transparent" BorderThickness="0"
                                 Command="{Binding ClearSearchCommand}"
-                                HorizontalAlignment="Right"
-                                VerticalAlignment="Center"
+                                HorizontalAlignment="Right" VerticalAlignment="Center"
                                 Margin="0,0,6,0"
                                 IsVisible="{Binding SearchText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                                 ToolTip.Tip="清空搜索"/>
                     </Grid>
+                    <Button Content="{Binding SortButtonText}"
+                            Command="{Binding ToggleSortDirectionCommand}"
+                            Theme="{DynamicResource OutlineButton}"
+                            MinHeight="30" FontSize="12"/>
+                </StackPanel>
+
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                    <CheckBox Content="仅当前 Mod" IsChecked="{Binding IsOnlyCurrentMod}"
+                              FontSize="12" VerticalAlignment="Center"/>
+                    <Button Content="刷新" Command="{Binding RefreshCommand}"
+                            Theme="{DynamicResource OutlineButton}" MinHeight="30" FontSize="12"/>
                 </StackPanel>
             </Grid>
         </Border>
 
         <!-- 备份列表 -->
-         <DataGrid Grid.Row="2"
-                   x:Name="BackupGrid"
-                   ItemsSource="{Binding Backups}"
-                   IsReadOnly="True"
-                   CanUserResizeColumns="True"
-                   GridLinesVisibility="All"
-                   BorderThickness="0"
-                   Background="{DynamicResource SemiColorBackground0}"
-                   AutoGenerateColumns="False"
-                   Margin="25,10,25,10">
-
+        <DataGrid Grid.Row="2"
+                  x:Name="BackupGrid"
+                  ItemsSource="{Binding Backups}"
+                  SelectedItem="{Binding SelectedBackup}"
+                  IsReadOnly="True"
+                  CanUserResizeColumns="True"
+                  GridLinesVisibility="All"
+                  BorderThickness="0"
+                  Background="{DynamicResource SemiColorBackground0}"
+                  AutoGenerateColumns="False"
+                  Margin="16,10,16,6"
+                  DoubleTapped="OnBackupGridDoubleTapped">
             <DataGrid.Columns>
                 <DataGridTextColumn Header="Mod 名称" Binding="{Binding ModName}" Width="2*"/>
-                <DataGridTextColumn Header="版本" Binding="{Binding VersionDisplay}" Width="100"/>
-                <!-- 备份时间列：带排序按钮 -->
-                <DataGridTemplateColumn Width="170">
-                    <DataGridTemplateColumn.Header>
-                        <StackPanel Orientation="Horizontal" Spacing="3">
-                            <TextBlock Text="备份时间" VerticalAlignment="Center"/>
-                            <StackPanel Orientation="Horizontal" Spacing="0" VerticalAlignment="Center">
-                                <Button Content="▲" FontSize="9"
-                                        Classes="sort-btn"
-                                        Classes.active="{Binding !$parent[Window].((vm:BackupManagerViewModel)DataContext).IsSortDescending}"
-                                        Command="{Binding $parent[Window].((vm:BackupManagerViewModel)DataContext).SortAscendingCommand}"
-                                        ToolTip.Tip="升序（最早优先）"/>
-                                <Button Content="▼" FontSize="9"
-                                        Classes="sort-btn"
-                                        Classes.active="{Binding $parent[Window].((vm:BackupManagerViewModel)DataContext).IsSortDescending}"
-                                        Command="{Binding $parent[Window].((vm:BackupManagerViewModel)DataContext).SortDescendingCommand}"
-                                        ToolTip.Tip="降序（最新优先）"/>
-                            </StackPanel>
-                        </StackPanel>
-                    </DataGridTemplateColumn.Header>
+                <DataGridTextColumn Header="PackageId" Binding="{Binding PackageId}" Width="2*"/>
+                <DataGridTextColumn Header="版本" Binding="{Binding VersionDisplay}" Width="90"/>
+                <DataGridTextColumn Header="备份时间" Binding="{Binding CreationTimeDisplay}" Width="160"/>
+                <DataGridTextColumn Header="文件大小" Binding="{Binding FileSizeDisplay}" Width="90"/>
+                <DataGridTemplateColumn Header="文件状态" Width="110">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
-                            <TextBlock Text="{Binding CreationTimeDisplay}" VerticalAlignment="Center" Margin="5,0"/>
+                            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="4,0">
+                                <TextBlock Text="●" FontSize="11" Foreground="#FF2E7D32"
+                                           IsVisible="{Binding FileExists}"/>
+                                <TextBlock Text="已存在" FontSize="11"
+                                           Foreground="{DynamicResource SemiColorText2}"
+                                           IsVisible="{Binding FileExists}"/>
+                                <TextBlock Text="●" FontSize="11" Foreground="#FFC62828"
+                                           IsVisible="{Binding !FileExists}"/>
+                                <TextBlock Text="缺失" FontSize="11" Foreground="#FFC62828"
+                                           IsVisible="{Binding !FileExists}"/>
+                            </StackPanel>
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
-                <DataGridTextColumn Header="文件大小" Binding="{Binding FileSizeDisplay}" Width="100"/>
-                <DataGridTemplateColumn Width="180">
+                <DataGridTemplateColumn Width="150">
                     <DataGridTemplateColumn.Header>
                         <TextBlock Text="操作" HorizontalAlignment="Center"/>
                     </DataGridTemplateColumn.Header>
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
-                            <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center">
+                            <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
                                 <Button Content="恢复"
                                         Command="{Binding $parent[Window].((vm:BackupManagerViewModel)DataContext).RestoreBackupCommand}"
                                         CommandParameter="{Binding}"
                                         Theme="{DynamicResource OutlineButton}"
-                                        Classes="Success"/>
+                                        FontSize="11" Padding="8,2"/>
                                 <Button Content="删除"
                                         Command="{Binding $parent[Window].((vm:BackupManagerViewModel)DataContext).DeleteSelectedBackupCommand}"
                                         CommandParameter="{Binding}"
                                         Theme="{DynamicResource OutlineButton}"
-                                        Classes="Danger"/>
+                                        Classes="Danger"
+                                        FontSize="11" Padding="8,2"/>
                             </StackPanel>
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
@@ -166,15 +151,36 @@
             </DataGrid.Columns>
         </DataGrid>
 
-        <!-- 底部按钮 -->
-        <Border Grid.Row="3" Padding="25,15,25,20">
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                <Button Content="关闭"
-                        Command="{Binding CloseCommand}"
-                        Theme="{DynamicResource SolidButton}"
-                        Classes="Primary"
-                        Width="100"/>
-            </StackPanel>
+        <!-- 底部操作 -->
+        <Border Grid.Row="3" Padding="16,10,16,14">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+                <Button Grid.Column="0"
+                        Command="{Binding OpenBackupDirectoryCommand}"
+                        Theme="{DynamicResource OutlineButton}"
+                        MinHeight="30" FontSize="12">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <materialIcons:MaterialIcon Kind="FolderOpenOutline" Width="14" Height="14"/>
+                        <TextBlock Text="打开备份所在文件夹"/>
+                    </StackPanel>
+                </Button>
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10">
+                    <Button Content="删除"
+                            Command="{Binding DeleteSelectedCommand}"
+                            IsEnabled="{Binding IsBackupSelected}"
+                            Theme="{DynamicResource OutlineButton}"
+                            Classes="Danger" MinWidth="90"/>
+                    <Button Content="关闭"
+                            Command="{Binding CloseCommand}"
+                            Theme="{DynamicResource TertiaryButton}"
+                            MinWidth="90"/>
+                    <Button Content="恢复"
+                            Command="{Binding RestoreSelectedCommand}"
+                            IsEnabled="{Binding IsBackupSelected}"
+                            Theme="{DynamicResource SolidButton}"
+                            Classes="Primary"
+                            MinWidth="90"/>
+                </StackPanel>
+            </Grid>
         </Border>
     </Grid>
 </Window>

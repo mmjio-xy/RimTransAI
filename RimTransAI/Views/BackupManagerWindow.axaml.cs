@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Input;
 using RimTransAI.ViewModels;
 
 namespace RimTransAI.Views;
@@ -40,6 +41,22 @@ public partial class BackupManagerWindow : Window
             {
                 e.Row.Classes.Remove("missing");
             }
+        }
+    }
+
+    private void OnTitleBarPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        {
+            BeginMoveDrag(e);
+        }
+    }
+
+    private async void OnBackupGridDoubleTapped(object? sender, Avalonia.Input.TappedEventArgs e)
+    {
+        if (DataContext is BackupManagerViewModel vm && vm.SelectedBackup != null)
+        {
+            await vm.RestoreBackup(vm.SelectedBackup);
         }
     }
 }

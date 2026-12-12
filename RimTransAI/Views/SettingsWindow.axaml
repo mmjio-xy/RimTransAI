@@ -4,286 +4,287 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:vm="using:RimTransAI.ViewModels"
         xmlns:materialIcons="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
-        mc:Ignorable="d" d:DesignWidth="520" d:DesignHeight="500"
+        mc:Ignorable="d" d:DesignWidth="880" d:DesignHeight="660"
         x:Class="RimTransAI.Views.SettingsWindow"
         x:DataType="vm:SettingsViewModel"
-        Title="程序设置"
-        Width="760"
-        Height="620"
+        Title="设置"
+        Width="900"
+        Height="660"
         WindowStartupLocation="CenterOwner"
         CanResize="True"
-        MinWidth="620"
-        MinHeight="480"
+        MinWidth="760"
+        MinHeight="520"
         WindowDecorations="Full"
         ExtendClientAreaToDecorationsHint="True"
-        ExtendClientAreaTitleBarHeightHint="30"
+        ExtendClientAreaTitleBarHeightHint="36"
         Background="{DynamicResource SemiColorBackground0}">
 
-    <Grid RowDefinitions="Auto, *, Auto" Margin="0,30,0,0">
-        <!-- 标题 -->
-        <TextBlock Grid.Row="0"
-                   Text="程序设置"
-                   Classes="H4"
-                   Theme="{DynamicResource TitleTextBlock}"
-                   Margin="25,15,25,10"/>
+    <Window.Styles>
+        <Style Selector="TabItem">
+            <Setter Property="Padding" Value="10,9"/>
+            <Setter Property="Margin" Value="0,1"/>
+            <Setter Property="MinHeight" Value="38"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Foreground" Value="{DynamicResource SemiColorText2}"/>
+        </Style>
+        <Style Selector="TabItem:selected">
+            <Setter Property="Background" Value="{DynamicResource SemiColorFill0}"/>
+            <Setter Property="Foreground" Value="{DynamicResource SemiColorPrimary}"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+        </Style>
+    </Window.Styles>
 
-        <!-- TabControl 选项卡 -->
-        <TabControl Grid.Row="1" Margin="25,0,25,0">
+    <Grid RowDefinitions="36,*,Auto">
 
-            <!-- 基本设置选项卡 -->
-            <TabItem>
-                <TabItem.Header>
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                        <Path Data="M19.14,12.94c0.04-0.3,0.06-0.61,0.06-0.94c0-0.32-0.02-0.64-0.07-0.94l2.03-1.58c0.18-0.14,0.23-0.41,0.12-0.61l-1.92-3.32c-0.12-0.22-0.37-0.29-0.59-0.22l-2.39,0.96c-0.5-0.38-1.03-0.7-1.62-0.94L14.4,2.81c-0.04-0.24-0.24-0.41-0.48-0.41h-3.84c-0.24,0-0.43,0.17-0.47,0.41L9.25,5.35C8.66,5.59,8.12,5.92,7.63,6.29L5.24,5.33c-0.22-0.08-0.47,0-0.59,0.22L2.74,8.87C2.62,9.08,2.66,9.34,2.86,9.48l2.03,1.58C4.84,11.36,4.8,11.69,4.8,12s0.02,0.64,0.07,0.94l-2.03,1.58c-0.18,0.14-0.23,0.41-0.12,0.61l1.92,3.32c0.12,0.22,0.37,0.29,0.59,0.22l2.39-0.96c0.5,0.38,1.03,0.7,1.62,0.94l0.36,2.54c0.05,0.24,0.24,0.41,0.48,0.41h3.84c0.24,0,0.44-0.17,0.47-0.41l0.36-2.54c0.59-0.24,1.13-0.56,1.62-0.94l2.39,0.96c0.22,0.08,0.47,0,0.59-0.22l1.92-3.32c0.12-0.22,0.07-0.47-0.12-0.61L19.14,12.94z M12,15.6c-1.98,0-3.6-1.62-3.6-3.6s1.62-3.6,3.6-3.6s3.6,1.62,3.6,3.6S13.98,15.6,12,15.6z"
-                              Fill="{DynamicResource SemiColorText0}"
-                              Width="16"
-                              Height="16"
-                              Stretch="Uniform"
-                              VerticalAlignment="Center"/>
-                        <TextBlock Text="基本设置" VerticalAlignment="Center"/>
-                    </StackPanel>
-                </TabItem.Header>
+        <!-- 标题栏 -->
+        <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="16,4,10,0"
+              Background="{DynamicResource SemiColorBackground0}"
+              PointerPressed="OnTitleBarPointerPressed">
+            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <materialIcons:MaterialIcon Kind="CogOutline" Width="17" Height="17"
+                                           Foreground="{DynamicResource SemiColorPrimary}"/>
+                <TextBlock Text="设置" FontWeight="Bold" FontSize="14"
+                           Foreground="{DynamicResource SemiColorText1}"/>
+            </StackPanel>
+            <Button Grid.Column="1" Width="28" Height="28" Padding="0"
+                    Background="Transparent" BorderThickness="0"
+                    Command="{Binding CancelCommand}" ToolTip.Tip="关闭">
+                <materialIcons:MaterialIcon Kind="Close" Width="16" Height="16"
+                                           Foreground="{DynamicResource SemiColorText2}"/>
+            </Button>
+        </Grid>
 
-                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="5,15,5,5">
-                    <StackPanel Spacing="20">
+        <!-- 左侧导航 + 内容 -->
+        <Border Grid.Row="1" Margin="16,4,16,0"
+                Background="{DynamicResource SemiColorBackground0}"
+                BorderBrush="{DynamicResource SemiColorBorder}"
+                BorderThickness="1"
+                CornerRadius="8">
+            <TabControl TabStripPlacement="Left" Padding="0" Margin="4"
+                        Background="Transparent">
+                <TabControl.Styles>
+                    <Style Selector="TabControl /template/ ItemsPresenter">
+                        <Setter Property="Width" Value="188"/>
+                        <Setter Property="Margin" Value="4,6,6,6"/>
+                    </Style>
+                    <Style Selector="TabControl /template/ ContentPresenter#PART_SelectedContentHost">
+                        <Setter Property="Margin" Value="6,4,4,4"/>
+                        <Setter Property="Padding" Value="6"/>
+                    </Style>
+                </TabControl.Styles>
 
-                        <!-- 界面主题 -->
-                        <StackPanel Spacing="8">
-                            <TextBlock Text="界面主题 (Theme)" Classes="Tertiary"/>
-                            <ComboBox SelectedIndex="{Binding SelectedThemeIndex}" HorizontalAlignment="Stretch">
-                                <ComboBoxItem>浅色模式 (Light)</ComboBoxItem>
-                                <ComboBoxItem>深色模式 (Dark)</ComboBoxItem>
-                            </ComboBox>
-                        </StackPanel>
-
-                        <!-- 目标语言 -->
-                        <StackPanel Spacing="8">
-                            <TextBlock Text="目标语言" Classes="Tertiary"/>
-                            <ComboBox SelectedIndex="{Binding SelectedLanguageIndex}" HorizontalAlignment="Stretch">
-                                <ComboBoxItem>简体中文 (Simplified)</ComboBoxItem>
-                                <ComboBoxItem>繁体中文 (Traditional)</ComboBoxItem>
-                            </ComboBox>
-                        </StackPanel>
-
-                        <!-- Assembly-CSharp.dll 路径（必填） -->
-                        <StackPanel Spacing="8">
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="Assembly-CSharp.dll 路径" Classes="Tertiary"/>
-                                <TextBlock Text=" *" Foreground="#E53935" FontWeight="Bold"/>
-                            </StackPanel>
-                            <Grid ColumnDefinitions="*, Auto">
-                                <TextBox Grid.Column="0"
-                                         Text="{Binding AssemblyCSharpPath}"
-                                         PlaceholderText="选择 Assembly-CSharp.dll 文件路径"
-                                         IsReadOnly="True"
-                                         Margin="0,0,10,0"/>
-                                <Button Grid.Column="1"
-                                        Content="浏览..."
-                                        Command="{Binding SelectAssemblyCSharpFileCommand}"
-                                        Theme="{DynamicResource OutlineButton}"/>
-                            </Grid>
-                            <TextBlock Text="用于反射提取游戏内定义，提升翻译准确性"
-                                       FontSize="12" Foreground="{DynamicResource SemiColorText3}"/>
-                        </StackPanel>
-
-                        <!-- 调试模式 -->
-                        <StackPanel Spacing="8">
-                            <Grid ColumnDefinitions="*, Auto">
-                                <StackPanel Grid.Column="0">
-                                    <TextBlock Text="调试模式 (Debug Mode)" Classes="Tertiary"/>
-                                    <TextBlock Text="开启后才会在程序目录生成详细日志文件；关闭时仅在界面显示关键步骤"
-                                               FontSize="12" Foreground="{DynamicResource SemiColorText3}"/>
-                                    <TextBlock Text="调试日志包含完整的大模型请求、提示词、原文及原始响应，请勿公开分享"
-                                               FontSize="12" Foreground="{DynamicResource SemiColorText3}"
-                                               TextWrapping="Wrap"/>
-                                </StackPanel>
-                                <ToggleSwitch Grid.Column="1"
-                                              IsChecked="{Binding DebugMode}"
-                                              VerticalAlignment="Center"/>
-                            </Grid>
-                        </StackPanel>
-
-                    </StackPanel>
-                </ScrollViewer>
-            </TabItem>
-
-            <!-- Mod 来源设置选项卡 -->
-            <TabItem>
-                <TabItem.Header>
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                        <materialIcons:MaterialIcon Kind="FolderMultipleOutline"
-                                                       Width="16"
-                                                       Height="16"
-                                                       Foreground="{DynamicResource SemiColorText0}"
+                <!-- 基本设置 -->
+                <TabItem>
+                    <TabItem.Header>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <materialIcons:MaterialIcon Kind="Cog" Width="16" Height="16"
                                                        VerticalAlignment="Center"/>
-                        <TextBlock Text="Mod 来源" VerticalAlignment="Center"/>
-                    </StackPanel>
-                </TabItem.Header>
+                            <TextBlock Text="基本设置" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </TabItem.Header>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="16,10,10,10">
+                        <StackPanel Spacing="20">
+                            <StackPanel Spacing="8">
+                                <TextBlock Text="界面主题" Classes="Tertiary"/>
+                                <ComboBox SelectedIndex="{Binding SelectedThemeIndex}" HorizontalAlignment="Stretch">
+                                    <ComboBoxItem>浅色模式 (Light)</ComboBoxItem>
+                                    <ComboBoxItem>深色模式 (Dark)</ComboBoxItem>
+                                </ComboBox>
+                            </StackPanel>
 
-                <ScrollViewer VerticalScrollBarVisibility="Auto"
-                              HorizontalScrollBarVisibility="Auto"
-                              Padding="5,15,5,5">
-                    <StackPanel Spacing="10">
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Stretch" Spacing="8">
+                            <StackPanel Spacing="8">
+                                <TextBlock Text="目标语言" Classes="Tertiary"/>
+                                <ComboBox SelectedIndex="{Binding SelectedLanguageIndex}" HorizontalAlignment="Stretch">
+                                    <ComboBoxItem>简体中文 (Simplified)</ComboBoxItem>
+                                    <ComboBoxItem>繁体中文 (Traditional)</ComboBoxItem>
+                                </ComboBox>
+                            </StackPanel>
+
+                            <StackPanel Spacing="8">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="Assembly-CSharp.dll 路径" Classes="Tertiary"/>
+                                    <TextBlock Text=" *" Foreground="#E53935" FontWeight="Bold"/>
+                                </StackPanel>
+                                <Grid ColumnDefinitions="*, Auto">
+                                    <TextBox Grid.Column="0"
+                                             Text="{Binding AssemblyCSharpPath}"
+                                             PlaceholderText="选择 Assembly-CSharp.dll 文件路径"
+                                             IsReadOnly="True"
+                                             Margin="0,0,10,0"/>
+                                    <Button Grid.Column="1"
+                                            Content="浏览..."
+                                            Command="{Binding SelectAssemblyCSharpFileCommand}"
+                                            Theme="{DynamicResource OutlineButton}"/>
+                                </Grid>
+                                <TextBlock Text="用于反射提取游戏内定义，提升翻译准确性"
+                                           FontSize="12" Foreground="{DynamicResource SemiColorText3}"/>
+                            </StackPanel>
+
+                            <StackPanel Spacing="8">
+                                <Grid ColumnDefinitions="*, Auto">
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="调试模式" Classes="Tertiary"/>
+                                        <TextBlock Text="开启后才会在程序目录生成详细日志文件；关闭时仅在界面显示关键步骤"
+                                                   FontSize="12" Foreground="{DynamicResource SemiColorText3}"
+                                                   TextWrapping="Wrap"/>
+                                        <TextBlock Text="调试日志包含完整的大模型请求、提示词、原文及原始响应，请勿公开分享"
+                                                   FontSize="12" Foreground="{DynamicResource SemiColorText3}"
+                                                   TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                    <ToggleSwitch Grid.Column="1"
+                                                  IsChecked="{Binding DebugMode}"
+                                                  VerticalAlignment="Center"/>
+                                </Grid>
+                            </StackPanel>
+                        </StackPanel>
+                    </ScrollViewer>
+                </TabItem>
+
+                <!-- Mod 来源 -->
+                <TabItem>
+                    <TabItem.Header>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <materialIcons:MaterialIcon Kind="FolderMultipleOutline" Width="16" Height="16"
+                                                       VerticalAlignment="Center"/>
+                            <TextBlock Text="Mod 来源" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </TabItem.Header>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Auto"
+                                  Padding="16,10,10,10">
+                        <StackPanel Spacing="10">
                             <Button Content="添加来源目录"
                                     Command="{Binding AddModSourceCommand}"
-                                    Theme="{DynamicResource OutlineButton}"/>
-                        </StackPanel>
+                                    Theme="{DynamicResource OutlineButton}"
+                                    HorizontalAlignment="Left"/>
 
-                        <DataGrid x:Name="ModSourceGrid"
-                                  Tag="{Binding}"
-                                  ItemsSource="{Binding ModSourceFolders}"
-                                  SelectedItem="{Binding SelectedModSource}"
-                                  IsReadOnly="True"
-                                  AutoGenerateColumns="False"
-                                  CanUserResizeColumns="True"
-                                  GridLinesVisibility="All"
-                                  BorderThickness="1"
-                                  BorderBrush="{DynamicResource SemiColorBorder}"
-                                  Background="{DynamicResource SemiColorBackground0}"
-                                  HorizontalAlignment="Left"
-                                  MinWidth="980"
-                                  MinHeight="300">
-
-                            <DataGrid.Columns>
-                                <DataGridTemplateColumn Width="56">
-                                    <DataGridTemplateColumn.Header>
-                                        <TextBlock Text="图标" HorizontalAlignment="Center"/>
-                                    </DataGridTemplateColumn.Header>
-                                    <DataGridTemplateColumn.CellTemplate>
-                                        <DataTemplate>
-                                            <materialIcons:MaterialIcon Kind="{Binding IconKind}"
-                                                                           Width="16"
-                                                                           Height="16"
+                            <DataGrid x:Name="ModSourceGrid"
+                                      Tag="{Binding}"
+                                      ItemsSource="{Binding ModSourceFolders}"
+                                      SelectedItem="{Binding SelectedModSource}"
+                                      IsReadOnly="True"
+                                      AutoGenerateColumns="False"
+                                      CanUserResizeColumns="True"
+                                      GridLinesVisibility="All"
+                                      BorderThickness="1"
+                                      BorderBrush="{DynamicResource SemiColorBorder}"
+                                      Background="{DynamicResource SemiColorBackground0}"
+                                      MinWidth="640"
+                                      MinHeight="320">
+                                <DataGrid.Columns>
+                                    <DataGridTemplateColumn Width="48">
+                                        <DataGridTemplateColumn.Header>
+                                            <TextBlock Text="图标" HorizontalAlignment="Center"/>
+                                        </DataGridTemplateColumn.Header>
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <materialIcons:MaterialIcon Kind="{Binding IconKind}"
+                                                                           Width="16" Height="16"
                                                                            Foreground="{DynamicResource SemiColorPrimary}"
                                                                            HorizontalAlignment="Center"
                                                                            VerticalAlignment="Center"/>
-                                        </DataTemplate>
-                                    </DataGridTemplateColumn.CellTemplate>
-                                </DataGridTemplateColumn>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
 
-                                <DataGridTextColumn Header="名称" Binding="{Binding DisplayName}" Width="160"/>
-                                <DataGridTextColumn Header="来源路径" Binding="{Binding FolderPath}" Width="260"/>
-                                <DataGridCheckBoxColumn Header="启用" Binding="{Binding IsEnabled}" Width="72"/>
-                                <DataGridTextColumn Header="图标键" Binding="{Binding IconKey}" Width="180"/>
+                                    <DataGridTextColumn Header="名称" Binding="{Binding DisplayName}" Width="130"/>
+                                    <DataGridTextColumn Header="来源路径" Binding="{Binding FolderPath}" Width="*"/>
+                                    <DataGridCheckBoxColumn Header="启用" Binding="{Binding IsEnabled}" Width="60"/>
+                                    <DataGridTextColumn Header="图标键" Binding="{Binding IconKey}" Width="120"/>
 
-                                <DataGridTemplateColumn Width="170">
-                                    <DataGridTemplateColumn.Header>
-                                        <TextBlock Text="操作" HorizontalAlignment="Center"/>
-                                    </DataGridTemplateColumn.Header>
-                                    <DataGridTemplateColumn.CellTemplate>
-                                        <DataTemplate>
-                                            <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
-                                                <Button Content="编辑"
-                                                        Command="{Binding #ModSourceGrid.((vm:SettingsViewModel)Tag).EditModSourceCommand}"
-                                                        CommandParameter="{Binding}"
-                                                        Theme="{DynamicResource OutlineButton}"/>
-                                                <Button Content="删除"
-                                                        Command="{Binding #ModSourceGrid.((vm:SettingsViewModel)Tag).DeleteModSourceCommand}"
-                                                        CommandParameter="{Binding}"
-                                                        Theme="{DynamicResource OutlineButton}"
-                                                        Classes="Danger"/>
-                                            </StackPanel>
-                                        </DataTemplate>
-                                    </DataGridTemplateColumn.CellTemplate>
-                                </DataGridTemplateColumn>
-                            </DataGrid.Columns>
-                        </DataGrid>
-                    </StackPanel>
-                </ScrollViewer>
-            </TabItem>
+                                    <DataGridTemplateColumn Width="120">
+                                        <DataGridTemplateColumn.Header>
+                                            <TextBlock Text="操作" HorizontalAlignment="Center"/>
+                                        </DataGridTemplateColumn.Header>
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
+                                                    <Button Content="编辑"
+                                                            Command="{Binding #ModSourceGrid.((vm:SettingsViewModel)Tag).EditModSourceCommand}"
+                                                            CommandParameter="{Binding}"
+                                                            Theme="{DynamicResource OutlineButton}"
+                                                            FontSize="11" Padding="8,2"/>
+                                                    <Button Content="删除"
+                                                            Command="{Binding #ModSourceGrid.((vm:SettingsViewModel)Tag).DeleteModSourceCommand}"
+                                                            CommandParameter="{Binding}"
+                                                            Theme="{DynamicResource OutlineButton}"
+                                                            Classes="Danger"
+                                                            FontSize="11" Padding="8,2"/>
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </StackPanel>
+                    </ScrollViewer>
+                </TabItem>
 
-            <!-- 多线程设置选项卡 -->
-            <TabItem>
-                <TabItem.Header>
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                        <Path Data="M12,2A10,10 0 0,1 22,12A10,10 0 0,1 12,22A10,10 0 0,1 2,12A10,10 0 0,1 12,2M12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20A8,8 0 0,0 20,12A8,8 0 0,0 12,4M12,6A6,6 0 0,1 18,12A6,6 0 0,1 12,18A6,6 0 0,1 6,12A6,6 0 0,1 12,6M12,8A4,4 0 0,0 8,12A4,4 0 0,0 12,16A4,4 0 0,0 16,12A4,4 0 0,0 12,8Z"
-                               Fill="{DynamicResource SemiColorText0}"
-                               Width="16"
-                               Height="16"
-                               Stretch="Uniform"
-                               VerticalAlignment="Center"/>
-                        <TextBlock Text="多线程设置" VerticalAlignment="Center"/>
-                    </StackPanel>
-                </TabItem.Header>
+                <!-- 多线程 -->
+                <TabItem>
+                    <TabItem.Header>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <materialIcons:MaterialIcon Kind="Speedometer" Width="16" Height="16"
+                                                       VerticalAlignment="Center"/>
+                            <TextBlock Text="多线程设置" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </TabItem.Header>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="16,10,10,10">
+                        <StackPanel Spacing="20">
+                            <StackPanel Spacing="8">
+                                <Grid ColumnDefinitions="*, Auto">
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="启用多线程翻译" Classes="Tertiary"/>
+                                        <TextBlock Text="开启后将使用多线程并发处理翻译批次，提高翻译速度"
+                                                   FontSize="12" Foreground="{DynamicResource SemiColorText3}"
+                                                   TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                    <ToggleSwitch Grid.Column="1"
+                                                  IsChecked="{Binding EnableMultiThreadTranslation}"
+                                                  VerticalAlignment="Center"/>
+                                </Grid>
+                            </StackPanel>
 
-                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="5,15,5,5">
-                    <StackPanel Spacing="20">
-
-                        <!-- 启用多线程翻译 -->
-                        <StackPanel Spacing="8">
-                            <Grid ColumnDefinitions="*, Auto">
-                                <StackPanel Grid.Column="0">
-                                    <TextBlock Text="启用多线程翻译" Classes="Tertiary"/>
-                                    <TextBlock Text="开启后将使用多线程并发处理翻译批次，提高翻译速度"
-                                               FontSize="12" Foreground="{DynamicResource SemiColorText3}"/>
+                            <StackPanel Spacing="8" IsVisible="{Binding EnableMultiThreadTranslation}">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="最大线程数" Classes="Tertiary"/>
+                                    <TextBlock Text=" (1-10)" FontSize="12" Foreground="{DynamicResource SemiColorText3}"/>
                                 </StackPanel>
-                                <ToggleSwitch Grid.Column="1"
-                                              IsChecked="{Binding EnableMultiThreadTranslation}"
-                                              VerticalAlignment="Center"/>
-                            </Grid>
-                        </StackPanel>
-
-                        <!-- 最大线程数 -->
-                        <StackPanel Spacing="8" IsVisible="{Binding EnableMultiThreadTranslation}">
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="最大线程数" Classes="Tertiary"/>
-                                <TextBlock Text=" (1-10)" FontSize="12" Foreground="{DynamicResource SemiColorText3}"/>
+                                <NumericUpDown Value="{Binding MaxThreads}"
+                                               Minimum="1" Maximum="10" Increment="1"
+                                               FormatString="N0"
+                                               HorizontalAlignment="Left" Width="120"/>
+                                <TextBlock Text="⚠️ 请勿设置过高，避免被 API 平台拒绝。建议：2-6 线程。"
+                                           FontSize="12" Foreground="#F57C00"/>
                             </StackPanel>
-                            <NumericUpDown Value="{Binding MaxThreads}"
-                                          Minimum="1"
-                                          Maximum="10"
-                                          Increment="1"
-                                          FormatString="N0"
-                                          HorizontalAlignment="Left"
-                                          Width="120"/>
-                            <TextBlock Text="⚠️ 请勿设置过高，避免被 API 平台拒绝。建议：2-6 线程。"
-                                       FontSize="12"
-                                       Foreground="#F57C00"
-                                       Margin="0,5,0,0"/>
-                        </StackPanel>
 
-                        <!-- 请求间隔 -->
-                        <StackPanel Spacing="8" IsVisible="{Binding EnableMultiThreadTranslation}">
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="请求间隔" Classes="Tertiary"/>
-                                <TextBlock Text=" (毫秒)" FontSize="12" Foreground="{DynamicResource SemiColorText3}"/>
+                            <StackPanel Spacing="8" IsVisible="{Binding EnableMultiThreadTranslation}">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="请求间隔" Classes="Tertiary"/>
+                                    <TextBlock Text=" (毫秒)" FontSize="12" Foreground="{DynamicResource SemiColorText3}"/>
+                                </StackPanel>
+                                <NumericUpDown Value="{Binding ThreadIntervalMs}"
+                                               Minimum="0" Maximum="1000" Increment="50"
+                                               FormatString="N0"
+                                               HorizontalAlignment="Left" Width="120"/>
+                                <TextBlock Text="避免请求过于密集，0 表示无间隔。"
+                                           FontSize="12" Foreground="{DynamicResource SemiColorText3}"/>
                             </StackPanel>
-                            <NumericUpDown Value="{Binding ThreadIntervalMs}"
-                                          Minimum="0"
-                                          Maximum="1000"
-                                          Increment="50"
-                                          FormatString="N0"
-                                          HorizontalAlignment="Left"
-                                          Width="120"/>
-                            <TextBlock Text="避免请求过于密集，0 表示无间隔。"
-                                       FontSize="12"
-                                       Foreground="{DynamicResource SemiColorText3}"
-                                       Margin="0,5,0,0"/>
                         </StackPanel>
+                    </ScrollViewer>
+                </TabItem>
 
-                    </StackPanel>
-                </ScrollViewer>
-            </TabItem>
-
-            <!-- API 设置选项卡 -->
-            <TabItem>
-                <TabItem.Header>
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                        <Path Data="M19.35,10.04C18.67,6.59,15.64,4,12,4C9.11,4,6.6,5.64,5.35,8.04C2.34,8.36,0,10.91,0,14c0,3.31,2.69,6,6,6h13c2.76,0,5-2.24,5-5C24,12.36,21.95,10.22,19.35,10.04z"
-                              Fill="{DynamicResource SemiColorText0}"
-                              Width="16"
-                              Height="16"
-                              Stretch="Uniform"
-                              VerticalAlignment="Center"/>
-                        <TextBlock Text="API 设置" VerticalAlignment="Center"/>
-                    </StackPanel>
-                </TabItem.Header>
-
-                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="5,15,5,5">
-                    <StackPanel Spacing="20">
-
-                        <StackPanel Spacing="10">
+                <!-- API -->
+                <TabItem>
+                    <TabItem.Header>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <materialIcons:MaterialIcon Kind="CloudOutline" Width="16" Height="16"
+                                                       VerticalAlignment="Center"/>
+                            <TextBlock Text="API 设置" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </TabItem.Header>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="16,10,10,10">
+                        <StackPanel Spacing="12">
                             <StackPanel Orientation="Horizontal" Spacing="6">
                                 <Button Content="添加 API" Command="{Binding AddTranslationApiCommand}" Theme="{DynamicResource OutlineButton}"/>
                                 <Button Content="编辑" Command="{Binding EditSelectedTranslationApiCommand}" Theme="{DynamicResource OutlineButton}"/>
@@ -294,15 +295,13 @@
 
                             <ListBox ItemsSource="{Binding TranslationApis}"
                                      SelectedItem="{Binding SelectedTranslationApi}"
-                                     MinHeight="150"
-                                     MaxHeight="300">
+                                     MinHeight="180">
                                 <ListBox.ItemTemplate>
                                     <DataTemplate>
                                         <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12" Margin="6">
                                             <ToggleSwitch Grid.Column="0"
                                                           IsChecked="{Binding IsEnabled}"
-                                                          OnContent="启用"
-                                                          OffContent="禁用"
+                                                          OnContent="启用" OffContent="禁用"
                                                           VerticalAlignment="Center"/>
                                             <StackPanel Grid.Column="1" Spacing="2">
                                                 <TextBlock Text="{Binding Name}" FontWeight="SemiBold"/>
@@ -320,167 +319,151 @@
                                 </ListBox.ItemTemplate>
                             </ListBox>
                         </StackPanel>
+                    </ScrollViewer>
+                </TabItem>
 
-                        <!-- 提示词设置 -->
-                        <Expander Header="提示词设置" IsExpanded="False">
-                            <StackPanel Spacing="12" Margin="0,10,0,0">
-                                <!-- 使用模式选择 -->
-                                <StackPanel Spacing="6">
-                                    <TextBlock Text="提示词模式" Classes="Tertiary"/>
-                                    <StackPanel Orientation="Horizontal" Spacing="15">
-                                        <RadioButton Content="使用默认提示词"
-                                                     GroupName="PromptMode"
-                                                     IsChecked="{Binding UseDefaultPrompt}"/>
-                                        <RadioButton Content="使用自定义提示词"
-                                                     GroupName="PromptMode"
-                                                     IsChecked="{Binding UseCustomPrompt}"/>
-                                    </StackPanel>
-                                </StackPanel>
-
-                                <!-- 自定义提示词编辑区 -->
-                                <StackPanel Spacing="8" IsVisible="{Binding UseCustomPrompt}">
-                                    <StackPanel Orientation="Horizontal">
-                                        <TextBlock Text="自定义提示词" Classes="Tertiary"/>
-                                        <TextBlock Text=" (支持变量: {targetLang})"
-                                                  FontSize="11"
-                                                  Foreground="{DynamicResource SemiColorText3}"/>
-                                    </StackPanel>
-                                    <TextBox Text="{Binding CustomPrompt}"
-                                             AcceptsReturn="True"
-                                             TextWrapping="Wrap"
-                                             Height="120"
-                                             PlaceholderText="请输入自定义提示词...&#10;示例：&#10;You are a professional translator for RimWorld.&#10;Target language: {targetLang}.&#10;Rules: ..."/>
-
-                                    <!-- 预设模板下拉框 -->
-                                    <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <TextBlock Text="加载预设：" Classes="Tertiary" FontSize="12"/>
-                                        <ComboBox SelectedIndex="{Binding SelectedTemplateIndex}"
-                                                  MinWidth="150">
-                                            <ComboBoxItem Content="通用翻译模板"/>
-                                            <ComboBoxItem Content="科幻风格模板"/>
-                                            <ComboBoxItem Content="奇幻风格模板"/>
-                                            <ComboBoxItem Content="正式严谨模板"/>
-                                        </ComboBox>
-                                    </StackPanel>
-                                </StackPanel>
-
-                                <!-- 提示词预览 -->
-                                <StackPanel Spacing="6">
-                                    <TextBlock Text="预览（发送给 LLM 的实际内容）"
-                                              Classes="Tertiary"/>
-                                    <Border BorderBrush="{DynamicResource SemiColorBorder}"
-                                            BorderThickness="1"
-                                            Padding="10"
-                                            CornerRadius="4">
-                                        <TextBlock Text="{Binding PreviewPrompt}"
-                                                  FontSize="12"
-                                                  TextWrapping="Wrap"
-                                                  Foreground="{DynamicResource SemiColorText2}"/>
-                                    </Border>
+                <!-- 提示词 -->
+                <TabItem>
+                    <TabItem.Header>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <materialIcons:MaterialIcon Kind="TextBoxOutline" Width="16" Height="16"
+                                                       VerticalAlignment="Center"/>
+                            <TextBlock Text="提示词设置" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </TabItem.Header>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="16,10,10,10">
+                        <StackPanel Spacing="14">
+                            <StackPanel Spacing="6">
+                                <TextBlock Text="提示词模式" Classes="Tertiary"/>
+                                <StackPanel Orientation="Horizontal" Spacing="15">
+                                    <RadioButton Content="使用默认提示词"
+                                                 GroupName="PromptMode"
+                                                 IsChecked="{Binding UseDefaultPrompt}"/>
+                                    <RadioButton Content="使用自定义提示词"
+                                                 GroupName="PromptMode"
+                                                 IsChecked="{Binding UseCustomPrompt}"/>
                                 </StackPanel>
                             </StackPanel>
-                        </Expander>
 
-                    </StackPanel>
-                </ScrollViewer>
-            </TabItem>
-
-            <!-- 备份设置选项卡 -->
-            <TabItem>
-                <TabItem.Header>
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                        <Path Data="M19,20H5V9H19M19,3H18V1H16V3H8V1H6V3H5C3.89,3 3,3.9 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V5A2,2 0 0,0 19,3M12,12H15V14H12V17H10V14H7V12H10V9H12V12Z"
-                                   Fill="{DynamicResource SemiColorText0}"
-                                   Width="16"
-                                   Height="16"
-                                   Stretch="Uniform"
-                                   VerticalAlignment="Center"/>
-                        <TextBlock Text="备份设置" VerticalAlignment="Center"/>
-                    </StackPanel>
-                </TabItem.Header>
-
-                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="5,15,5,5">
-                    <StackPanel Spacing="20">
-
-                        <!-- 启用自动备份 -->
-                        <StackPanel Spacing="8">
-                            <Grid ColumnDefinitions="*, Auto">
-                                <StackPanel Grid.Column="0">
-                                    <TextBlock Text="启用自动备份" Classes="Tertiary"/>
-                                    <TextBlock Text="保存汉化文件后自动创建备份"
-                                               FontSize="12" Foreground="{DynamicResource SemiColorText3}"/>
+                            <StackPanel Spacing="8" IsVisible="{Binding UseCustomPrompt}">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="自定义提示词" Classes="Tertiary"/>
+                                    <TextBlock Text=" (支持变量: {targetLang})"
+                                               FontSize="11"
+                                               Foreground="{DynamicResource SemiColorText3}"/>
                                 </StackPanel>
-                                <ToggleSwitch Grid.Column="1"
-                                              IsChecked="{Binding EnableAutoBackup}"
-                                              VerticalAlignment="Center"/>
-                            </Grid>
-                        </StackPanel>
+                                <TextBox Text="{Binding CustomPrompt}"
+                                         AcceptsReturn="True"
+                                         TextWrapping="Wrap"
+                                         Height="150"
+                                         PlaceholderText="请输入自定义提示词...&#10;示例：&#10;You are a professional translator for RimWorld.&#10;Target language: {targetLang}.&#10;Rules: ..."/>
 
-                        <!-- 备份存储目录 -->
-                        <StackPanel Spacing="8" IsVisible="{Binding EnableAutoBackup}">
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="备份存储目录" Classes="Tertiary"/>
-                                <TextBlock Text=" (留空则使用默认)" FontSize="12" Foreground="{DynamicResource SemiColorText3}"/>
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <TextBlock Text="加载预设：" Classes="Tertiary" FontSize="12"/>
+                                    <ComboBox SelectedIndex="{Binding SelectedTemplateIndex}" MinWidth="150">
+                                        <ComboBoxItem Content="通用翻译模板"/>
+                                        <ComboBoxItem Content="科幻风格模板"/>
+                                        <ComboBoxItem Content="奇幻风格模板"/>
+                                        <ComboBoxItem Content="正式严谨模板"/>
+                                    </ComboBox>
+                                </StackPanel>
                             </StackPanel>
-                            <Grid ColumnDefinitions="*, Auto">
-                                <TextBox Grid.Column="0"
-                                         Text="{Binding BackupDirectory}"
-                                         PlaceholderText="留空则使用: %AppData%/RimTransAI/Backups"
-                                         Margin="0,0,10,0"/>
-                                <Button Grid.Column="1"
-                                        Content="浏览..."
-                                        Command="{Binding SelectBackupDirectoryCommand}"
-                                        Theme="{DynamicResource OutlineButton}"/>
-                            </Grid>
-                        </StackPanel>
 
-                        <!-- 最大备份数量 -->
-                        <StackPanel Spacing="8" IsVisible="{Binding EnableAutoBackup}">
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="最大备份数量" Classes="Tertiary"/>
-                                <TextBlock Text=" (0 表示不限制)" FontSize="12" Foreground="{DynamicResource SemiColorText3}"/>
+                            <StackPanel Spacing="6">
+                                <TextBlock Text="预览（发送给 LLM 的实际内容）" Classes="Tertiary"/>
+                                <Border BorderBrush="{DynamicResource SemiColorBorder}"
+                                        BorderThickness="1" Padding="10" CornerRadius="4">
+                                    <TextBlock Text="{Binding PreviewPrompt}"
+                                               FontSize="12"
+                                               TextWrapping="Wrap"
+                                               Foreground="{DynamicResource SemiColorText2}"/>
+                                </Border>
                             </StackPanel>
-                            <NumericUpDown Value="{Binding MaxBackupCount}"
-                                          Minimum="0"
-                                          Maximum="100"
-                                          Increment="1"
-                                          FormatString="N0"
-                                          HorizontalAlignment="Left"
-                                          Width="120"/>
                         </StackPanel>
+                    </ScrollViewer>
+                </TabItem>
 
-                        <!-- 压缩级别 -->
-                        <StackPanel Spacing="8" IsVisible="{Binding EnableAutoBackup}">
-                            <TextBlock Text="压缩级别" Classes="Tertiary"/>
-                            <ComboBox SelectedIndex="{Binding BackupCompressionLevel}" HorizontalAlignment="Left" Width="200">
-                                <ComboBoxItem>最快压缩 (体积较大)</ComboBoxItem>
-                                <ComboBoxItem>平衡压缩 (推荐)</ComboBoxItem>
-                                <ComboBoxItem>最小体积 (压缩较慢)</ComboBoxItem>
-                            </ComboBox>
+                <!-- 备份 -->
+                <TabItem>
+                    <TabItem.Header>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <materialIcons:MaterialIcon Kind="ArchiveOutline" Width="16" Height="16"
+                                                       VerticalAlignment="Center"/>
+                            <TextBlock Text="备份设置" VerticalAlignment="Center"/>
                         </StackPanel>
+                    </TabItem.Header>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="16,10,10,10">
+                        <StackPanel Spacing="20">
+                            <StackPanel Spacing="8">
+                                <Grid ColumnDefinitions="*, Auto">
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="启用自动备份" Classes="Tertiary"/>
+                                        <TextBlock Text="保存汉化文件后自动创建备份"
+                                                   FontSize="12" Foreground="{DynamicResource SemiColorText3}"/>
+                                    </StackPanel>
+                                    <ToggleSwitch Grid.Column="1"
+                                                  IsChecked="{Binding EnableAutoBackup}"
+                                                  VerticalAlignment="Center"/>
+                                </Grid>
+                            </StackPanel>
 
-                    </StackPanel>
-                </ScrollViewer>
-            </TabItem>
+                            <StackPanel Spacing="8" IsVisible="{Binding EnableAutoBackup}">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="备份存储目录" Classes="Tertiary"/>
+                                    <TextBlock Text=" (留空则使用默认)" FontSize="12" Foreground="{DynamicResource SemiColorText3}"/>
+                                </StackPanel>
+                                <Grid ColumnDefinitions="*, Auto">
+                                    <TextBox Grid.Column="0"
+                                             Text="{Binding BackupDirectory}"
+                                             PlaceholderText="留空则使用: %AppData%/RimTransAI/Backups"
+                                             Margin="0,0,10,0"/>
+                                    <Button Grid.Column="1"
+                                            Content="浏览..."
+                                            Command="{Binding SelectBackupDirectoryCommand}"
+                                            Theme="{DynamicResource OutlineButton}"/>
+                                </Grid>
+                            </StackPanel>
 
-        </TabControl>
+                            <StackPanel Spacing="8" IsVisible="{Binding EnableAutoBackup}">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="最大备份数量" Classes="Tertiary"/>
+                                    <TextBlock Text=" (0 表示不限制)" FontSize="12" Foreground="{DynamicResource SemiColorText3}"/>
+                                </StackPanel>
+                                <NumericUpDown Value="{Binding MaxBackupCount}"
+                                               Minimum="0" Maximum="100" Increment="1"
+                                               FormatString="N0"
+                                               HorizontalAlignment="Left" Width="120"/>
+                            </StackPanel>
+
+                            <StackPanel Spacing="8" IsVisible="{Binding EnableAutoBackup}">
+                                <TextBlock Text="压缩级别" Classes="Tertiary"/>
+                                <ComboBox SelectedIndex="{Binding BackupCompressionLevel}" HorizontalAlignment="Left" Width="220">
+                                    <ComboBoxItem>最快压缩 (体积较大)</ComboBoxItem>
+                                    <ComboBoxItem>平衡压缩 (推荐)</ComboBoxItem>
+                                    <ComboBoxItem>最小体积 (压缩较慢)</ComboBoxItem>
+                                </ComboBox>
+                            </StackPanel>
+                        </StackPanel>
+                    </ScrollViewer>
+                </TabItem>
+            </TabControl>
+        </Border>
 
         <!-- 底部按钮区域 -->
-        <Border Grid.Row="2" Padding="25,15,25,20">
+        <Border Grid.Row="2" Padding="16,10,16,14">
             <StackPanel>
-                <!-- 验证错误提示 -->
                 <TextBlock Text="{Binding ValidationError}"
                            Foreground="#E53935"
-                           FontSize="13"
-                           Margin="0,0,0,10"
+                           FontSize="12"
+                           Margin="0,0,0,8"
                            TextWrapping="Wrap"
                            IsVisible="{Binding HasValidationError}"/>
 
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="15">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10">
                     <Button Content="取消"
                             Command="{Binding CancelCommand}"
                             Theme="{DynamicResource TertiaryButton}"/>
-                    <Button Content="保存配置"
+                    <Button Content="保存"
                             Command="{Binding SaveAndCloseCommand}"
                             Theme="{DynamicResource SolidButton}"
                             Classes="Primary"/>

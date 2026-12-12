@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -54,8 +55,63 @@ public partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty] private bool _isTranslationTableReadOnly = true;
     [ObservableProperty] private bool _isCurrentModLoaded;
     [ObservableProperty] private bool _showOnlyMarked;
+    [ObservableProperty] private bool _isSidebarCollapsed;
+    [ObservableProperty] private int _statusFilterIndex;
+    [ObservableProperty] private string _translationSearchText = string.Empty;
 
     partial void OnShowOnlyMarkedChanged(bool value) => ApplyFilter();
+    partial void OnIsSidebarCollapsedChanged(bool value) => OnPropertyChanged(nameof(SidebarWidth));
+    partial void OnTranslationSearchTextChanged(string value) => ApplyFilter();
+    partial void OnModInfoViewModelChanged(ModInfoViewModel? value) => OnPropertyChanged(nameof(HasModInfo));
+    partial void OnStatusFilterIndexChanged(int value)
+    {
+        OnPropertyChanged(nameof(IsAllStatusSelected));
+        OnPropertyChanged(nameof(IsPendingStatusSelected));
+        OnPropertyChanged(nameof(IsTranslatedStatusSelected));
+        OnPropertyChanged(nameof(IsFailedStatusSelected));
+        ApplyFilter();
+    }
+
+    /// <summary>侧栏宽度（折叠时为 0）。</summary>
+    public GridLength SidebarWidth => IsSidebarCollapsed ? new GridLength(0) : new GridLength(240);
+
+    // 状态筛选 chip 的选中态（0=全部，1=待翻译，2=已翻译，3=失败）。
+    public bool IsAllStatusSelected => StatusFilterIndex == 0;
+    public bool IsPendingStatusSelected => StatusFilterIndex == 1;
+    public bool IsTranslatedStatusSelected => StatusFilterIndex == 2;
+    public bool IsFailedStatusSelected => StatusFilterIndex == 3;
+
+    // 统计与进度（基于 _allItems 中未排除的条目）。
+    public int TotalCount => _allItems.Count(item => !item.IsExcluded);
+    public int PendingCount => _allItems.Count(item => !item.IsExcluded && item.Status == "等待中");
+    public int TranslatedCount => _allItems.Count(item => !item.IsExcluded && item.Status == "已翻译");
+    public int FailedCount => _allItems.Count(item => !item.IsExcluded && item.Status == "失败");
+    public double TranslationProgressPercent => TotalCount == 0 ? 0 : Math.Round((double)TranslatedCount * 100 / TotalCount, 0);
+    public string TranslationProgressText => $"{TranslatedCount} / {TotalCount} {TranslationProgressPercent:0}%";
+    public string TargetLanguageDisplay => _configService.CurrentConfig.TargetLanguage switch
+    {
+        "ChineseSimplified" or "zh-CN" or "Simplified" => "简体中文",
+        "ChineseTraditional" or "zh-TW" or "Traditional" => "繁体中文",
+        var value when !string.IsNullOrWhiteSpace(value) => value,
+        _ => "简体中文"
+    };
+    public bool HasModInfo => ModInfoViewModel != null;
+
+    [RelayCommand]
+    private void SetStatusFilter(int index) => StatusFilterIndex = index;
+
+    [RelayCommand]
+    private void ToggleSidebar() => IsSidebarCollapsed = !IsSidebarCollapsed;
+
+    private void RecomputeStats()
+    {
+        OnPropertyChanged(nameof(TotalCount));
+        OnPropertyChanged(nameof(PendingCount));
+        OnPropertyChanged(nameof(TranslatedCount));
+        OnPropertyChanged(nameof(FailedCount));
+        OnPropertyChanged(nameof(TranslationProgressPercent));
+        OnPropertyChanged(nameof(TranslationProgressText));
+    }
 
     public ObservableCollection<TranslationItem> TranslationItems { get; } = new();
     public ObservableCollection<WorkspaceModItem> WorkspaceMods { get; } = new();
@@ -502,11 +558,23 @@ public partial class MainWindowViewModel : ViewModelBase
     private void ApplyFilter()
     {
         TranslationItems.Clear();
-        if (_allItems.Count == 0) return;
+        if (_allItems.Count == 0)
+        {
+            RecomputeStats();
+            return;
+        }
 
         var filtered = _allItems
             .Where(item => !item.IsExcluded)
-            .Where(item => !ShowOnlyMarked || item.Markers.Count > 0);
+            .Where(item => !ShowOnlyMarked || item.Markers.Count > 0)
+            .Where(item => StatusFilterIndex switch
+            {
+                1 => item.Status == "等待中",
+                2 => item.Status == "已翻译",
+                3 => item.Status == "失败",
+                _ => true
+            })
+            .Where(item => MatchesTranslationSearch(item));
 
         foreach (var item in filtered)
         {
@@ -518,6 +586,21 @@ public partial class MainWindowViewModel : ViewModelBase
             var activeItemCount = _allItems.Count(item => !item.IsExcluded);
             LogOutput = $"{SelectedMod.Name}: 显示 {TranslationItems.Count}/{activeItemCount} 条";
         }
+
+        RecomputeStats();
+    }
+
+    private bool MatchesTranslationSearch(TranslationItem item)
+    {
+        var keyword = TranslationSearchText.Trim();
+        if (keyword.Length == 0)
+        {
+            return true;
+        }
+
+        return item.Key.Contains(keyword, StringComparison.OrdinalIgnoreCase)
+            || item.OriginalText.Contains(keyword, StringComparison.OrdinalIgnoreCase)
+            || item.TranslatedText.Contains(keyword, StringComparison.OrdinalIgnoreCase);
     }
 
     [RelayCommand]
@@ -689,6 +772,7 @@ public partial class MainWindowViewModel : ViewModelBase
                             }
                         }
 
+                        RecomputeStats();
                         successfulBatches++;
                     }
                     catch (OperationCanceledException)

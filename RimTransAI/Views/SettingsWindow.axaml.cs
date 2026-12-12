@@ -1,4 +1,5 @@
-﻿using System;
+using System;
+using Avalonia.Input;
 using Avalonia.Controls;
 using RimTransAI.ViewModels;
 
@@ -18,6 +19,14 @@ public partial class SettingsWindow : Window
         if (DataContext is SettingsViewModel vm)
         {
             vm.CurrentWindow = this;
+        }
+    }
+
+    private void OnTitleBarPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        {
+            BeginMoveDrag(e);
         }
     }
 }
