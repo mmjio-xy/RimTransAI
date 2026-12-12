@@ -325,15 +325,6 @@ dotnet test tests/RimTransAI.LocalTranslator.Tests/RimTransAI.LocalTranslator.Te
 - **Windows 写入失败。** 先检查目录权限和文件占用。360 安全卫士可能拦截未签名的 `RimTransAI.exe` 写入 Mod 目录；确认程序来源可信且有对应拦截记录后，可将该程序加入信任列表。
 - **调试日志含原文。** 开启调试模式后，详细日志可能包含提示词、完整请求和原始响应。提交问题前请先脱敏。
 
-## 路线图
-
-以下是后续改进方向，不代表当前版本已实现：
-
-- 在现有[离线键对比](RimTransAI/Services/RuntimeOracleComparison.cs)基础上接入真实游戏运行时桥接，以游戏实际导出的键作为对照基准（oracle）。
-- 扩大代码生成 Def 的识别范围，用更多可验证的样例区分动态生成内容和 XML 提取遗漏。
-- 打磨工作台的标记说明和来源定位，让校对者能从异常条目找到对应的字段或补丁。
-- 改善翻译中断、写入失败和回滚异常后的恢复操作，明确哪些结果已保留、哪些步骤需要重试。
-
 ## 许可证
 
 本项目采用 [GNU GPL v3.0](LICENSE)。
