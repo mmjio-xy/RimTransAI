@@ -8,7 +8,7 @@ namespace RimTransAI.Tests.Loading;
 public sealed class KeyedLanguageLoaderTests
 {
     [Fact]
-    public void BuildsPathKeyAndOverridesAcrossDirectories()
+    public void BuildsElementKeyAndOverridesAcrossDirectories()
     {
         using var temp = new TempDirectory();
         var core = Path.Combine(temp.Path, "core");
@@ -20,8 +20,22 @@ public sealed class KeyedLanguageLoaderTests
 
         var set = KeyedLanguageLoader.Load([core, mod], "TestLang");
 
-        Assert.Equal("势力", set.ByKey["Misc.Names.FactionName"].Text);
+        Assert.Equal("势力", set.ByKey["FactionName"].Text);
         Assert.Contains(set.Diagnostics, d => d.Contains("键冲突"));
+    }
+
+    [Fact]
+    public void DuplicateKeyInSameFileKeepsFirstAndEscapesNewlines()
+    {
+        using var temp = new TempDirectory();
+        WriteXml(Path.Combine(temp.Path, "Keyed", "Misc.xml"),
+            "<LanguageData><First>一\\n二</First><Second>先</Second><Second>后</Second></LanguageData>");
+
+        var set = KeyedLanguageLoader.LoadFromFileSystem(new DiskFileSystem(temp.Path), "TestLang");
+
+        Assert.Equal("一\n二", set.ByKey["First"].Text);
+        Assert.Equal("先", set.ByKey["Second"].Text);
+        Assert.Contains(set.Diagnostics, d => d.Contains("重复 Keyed 键"));
     }
 
     [Fact]

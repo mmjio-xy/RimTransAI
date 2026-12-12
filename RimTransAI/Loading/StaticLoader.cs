@@ -12,12 +12,14 @@ public sealed record StaticLoadOptions(
     string? ModsConfigPath = null,
     IReadOnlyList<string>? LocalModRoots = null,
     IReadOnlySet<string>? ActiveMods = null,
-    ITypeMetadataProvider? Metadata = null);
+    ITypeMetadataProvider? Metadata = null,
+    string SourceLanguage = "English");
 
 public sealed record StaticLoadResult(
     string GameVersion,
     IReadOnlyList<PlannedFolder> Folders,
     IReadOnlyList<TranslationCandidate> Candidates,
+    IReadOnlyList<KeyedEntry> Keyed,
     IReadOnlyList<string> Diagnostics);
 
 /// <summary>按语言载入的现有译文（DefInjected + Keyed），用于导入、对齐与覆盖率回归。</summary>
@@ -44,6 +46,8 @@ public static class StaticLoader
 
         var folders = new List<PlannedFolder>();
         var inputs = new List<InheritanceInput>();
+        var keyed = new List<KeyedEntry>();
+        var keyedTexts = new Dictionary<string, string>(StringComparer.Ordinal);
         var modOrder = 0;
         foreach (var mod in mods)
         {
@@ -54,6 +58,26 @@ public static class StaticLoader
                 var prefix = folder.RelativePath == "." ? string.Empty : folder.RelativePath;
                 foreach (var collected in new XmlCollector().CollectFromFileSystem(fs, mod.PackageId, prefix))
                     inputs.Add(new InheritanceInput(collected, modOrder));
+            }
+
+            // §8.3：Keyed 源 = `<modRoot>/Languages/<源语言>/Keyed/**`（官方 GetLanguageFolderPath），
+            // 键 = 顶层元素名（DirectXmlLoaderSimple.ValuesFromXmlFile），后载入 Mod 覆盖先载入。
+            var sourceLanguageDir = Path.Combine(mod.RootPath, "Languages", options.SourceLanguage);
+            if (Directory.Exists(sourceLanguageDir))
+            {
+                using var languageFs = new DiskFileSystem(sourceLanguageDir);
+                var keyedSet = KeyedLanguageLoader.LoadFromFileSystem(languageFs, options.SourceLanguage);
+                diagnostics.AddRange(keyedSet.Diagnostics);
+                foreach (var entry in keyedSet.Entries)
+                {
+                    if (keyedTexts.TryGetValue(entry.Key, out var earlier) &&
+                        !string.Equals(earlier, entry.Text, StringComparison.Ordinal))
+                    {
+                        diagnostics.Add($"Keyed 键冲突 {entry.Key}: `{entry.Source.RelativePath}` 覆盖了先前条目。");
+                    }
+                    keyedTexts[entry.Key] = entry.Text;
+                    keyed.Add(entry);
+                }
             }
             modOrder++;
         }
@@ -81,7 +105,12 @@ public static class StaticLoader
             }
         }
 
-        return new StaticLoadResult(version, folders, candidates.Values.OrderBy(c => c.Key, StringComparer.Ordinal).ToArray(), diagnostics);
+        return new StaticLoadResult(
+            version,
+            folders,
+            candidates.Values.OrderBy(c => c.Key, StringComparer.Ordinal).ToArray(),
+            keyed,
+            diagnostics);
     }
 
     /// <summary>

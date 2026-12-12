@@ -89,7 +89,7 @@ public sealed class StaticLoaderTests
 
         var result = StaticLoader.LoadLanguages(new StaticLoadOptions(_root), "TestLang");
 
-        Assert.Equal("派系", result.Keyed.ByKey["Misc.Names.FactionName"].Text);
+        Assert.Equal("派系", result.Keyed.ByKey["FactionName"].Text);
         Assert.Equal("药", result.DefInjected.ByKey["ThingDef.Med.label"].Text);
     }
 
@@ -107,7 +107,7 @@ public sealed class StaticLoaderTests
         var result = StaticLoader.LoadLanguages(new StaticLoadOptions(_root), "TestLang");
 
         Assert.Equal("药", result.DefInjected.ByKey["ThingDef.Med.label"].Text);
-        Assert.Equal("派系", result.Keyed.ByKey["Misc.Names.FactionName"].Text);
+        Assert.Equal("派系", result.Keyed.ByKey["FactionName"].Text);
     }
 
     [Fact]
@@ -175,6 +175,28 @@ public sealed class StaticLoaderTests
         Assert.Contains(result.Candidates, c => c.Key == "ThingDef.ChildThing.label" && c.Text == "child");
         Assert.Contains(result.Candidates, c => c.Key == "ThingDef.ChildThing.description" && c.Text == "base desc");
         Assert.DoesNotContain(result.Candidates, c => c.Key.StartsWith("ThingDef.BaseThing", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Load_CollectsKeyedFromSourceLanguage()
+    {
+        File.WriteAllText(Path.Combine(_root, "Version.txt"), "1.7.4990 rev1069\n");
+        WriteFile("Data/Core/About/About.xml",
+            "<ModMetaData><packageId>Ludeon.RimWorld</packageId></ModMetaData>");
+        WriteFile("Data/Core/Defs/Things.xml", """
+            <Defs>
+              <ThingDef><defName>A</defName><label>a</label></ThingDef>
+            </Defs>
+            """);
+        WriteFile("Data/Core/Languages/English/Keyed/Misc.xml",
+            "<LanguageData><FactionName>Faction</FactionName><Tip>line1\\nline2</Tip></LanguageData>");
+        File.WriteAllText(Path.Combine(_root, "ModsConfig.xml"),
+            "<ModsConfigData><activeMods><li>Ludeon.RimWorld</li></activeMods></ModsConfigData>");
+
+        var result = StaticLoader.Load(new StaticLoadOptions(_root));
+
+        Assert.Contains(result.Keyed, k => k.Key == "FactionName" && k.Text == "Faction");
+        Assert.Contains(result.Keyed, k => k.Key == "Tip" && k.Text == "line1\nline2");
     }
 
     private void WriteTar(string relative, params (string Name, string Content)[] entries)

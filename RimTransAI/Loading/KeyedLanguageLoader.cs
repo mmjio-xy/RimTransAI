@@ -21,8 +21,8 @@ public sealed record KeyedTranslationSet(
 
 /// <summary>
 /// Keyed 语言加载（官方 LanguageDatabase 的静态复刻）：遍历每个语言目录的 `Keyed/**/*.xml`，
-/// 键 = 相对 `Keyed/` 的路径（去扩展名、目录分隔符替换为 `.`）+ 元素名，如 `Misc/Names.xml` 的
-/// `&lt;FactionName&gt;` 得到 `Misc.Names.FactionName`；后载入 Mod 覆盖先载入。
+/// 键 = 顶层元素名（官方 `DirectXmlLoaderSimple.ValuesFromXmlFile`：`item.Name.ToString()`，文件名不参与键），
+/// 文本中的字面 `\n` 反转义为换行；同文件重复键保留先者并诊断，后载入 Mod 覆盖先载入（SetOrAdd 语义）。
 /// </summary>
 public static class KeyedLanguageLoader
 {
@@ -77,7 +77,6 @@ public static class KeyedLanguageLoader
                                  && p.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)))
         {
             var relative = path[prefix.Length..];
-            var keyPrefix = relative[..^".xml".Length].Replace('/', '.').Replace('\\', '.');
             XDocument document;
             try
             {
@@ -90,12 +89,19 @@ public static class KeyedLanguageLoader
                 continue;
             }
 
+            var seenInFile = new HashSet<string>(StringComparer.Ordinal);
             foreach (var element in document.Root?.Elements() ?? Enumerable.Empty<XElement>())
             {
-                var text = element.Value.Trim();
+                var text = element.Value.Replace("\\n", "\n").Trim();
                 if (text.Length == 0) continue;
+                var key = element.Name.LocalName;
+                if (!seenInFile.Add(key))
+                {
+                    diagnostics.Add($"重复 Keyed 键 `{key}`：`{relative.Replace('\\', '/')}`（保留先出现者）。");
+                    continue;
+                }
                 entries.Add(new KeyedEntry(
-                    $"{keyPrefix}.{element.Name.LocalName}",
+                    key,
                     text,
                     new SourceLocation(language, relative.Replace('\\', '/'))));
             }
