@@ -1,0 +1,83 @@
+using RimTransAI.Loading;
+using Xunit;
+
+namespace RimTransAI.Tests.Loading;
+
+public sealed class StaticLoaderTests
+{
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "rtai-loader-" + Guid.NewGuid().ToString("N"));
+
+    public StaticLoaderTests() => Directory.CreateDirectory(_root);
+
+    [Fact]
+    public void Load_ReadsVersionConfigAndExtractsDefInjectedKeys()
+    {
+        File.WriteAllText(Path.Combine(_root, "Version.txt"), "1.7.4990 rev1069\n");
+        WriteFile("Data/Core/About/About.xml",
+            "<ModMetaData><packageId>Ludeon.RimWorld</packageId></ModMetaData>");
+        WriteFile("Data/Core/Defs/Things.xml", """
+            <Defs>
+              <ThingDef>
+                <defName>Med</defName>
+                <label>medicine</label>
+                <stages>
+                  <li><label>early</label></li>
+                  <li><label>late</label></li>
+                </stages>
+              </ThingDef>
+            </Defs>
+            """);
+        WriteFile("ModsConfig.xml", "<ModsConfigData><activeMods><li>Ludeon.RimWorld</li></activeMods></ModsConfigData>");
+
+        var result = StaticLoader.Load(new StaticLoadOptions(_root));
+        Assert.Equal("1.7.4990 rev1069", result.GameVersion);
+        Assert.Single(result.Folders);
+        Assert.Contains(result.Candidates, c => c.Key == "ThingDef.Med.label" && c.Text == "medicine");
+        Assert.Contains(result.Candidates, c => c.Key == "ThingDef.Med.stages.li.0.label" && c.Text == "early");
+        Assert.Contains(result.Candidates, c => c.Key == "ThingDef.Med.stages.li.1.label" && c.Text == "late");
+    }
+
+    [Fact]
+    public void Load_UsesLoadFoldersVersionListAndSkipsMissingFolders()
+    {
+        File.WriteAllText(Path.Combine(_root, "Version.txt"), "1.7.4990 rev1069\n");
+        WriteFile("Mods/m1/About/About.xml", "<ModMetaData><packageId>test.mod</packageId></ModMetaData>");
+        WriteFile("Mods/m1/LoadFolders.xml", "<loadFolders><v1.7><li>1.7</li><li>missing</li></v1.7></loadFolders>");
+        WriteFile("Mods/m1/1.7/Defs/A.xml",
+            "<Defs><ThingDef><defName>A</defName><label>alpha</label></ThingDef></Defs>");
+        WriteFile("Mods/m1/1.6/Defs/B.xml",
+            "<Defs><ThingDef><defName>B</defName><label>beta</label></ThingDef></Defs>");
+        WriteFile("ModsConfig.xml", "<ModsConfigData><activeMods><li>test.mod</li></activeMods></ModsConfigData>");
+
+        var result = StaticLoader.Load(new StaticLoadOptions(_root));
+        Assert.Equal(new[] { "1.7" }, result.Folders.Select(f => f.RelativePath));
+        Assert.Contains(result.Candidates, c => c.Key == "ThingDef.A.label" && c.Source.RelativePath == "1.7/Defs/A.xml");
+        Assert.DoesNotContain(result.Candidates, c => c.Text == "beta");
+        Assert.Contains(result.Diagnostics, d => d.Contains("missing"));
+    }
+
+    [Fact]
+    public void Load_LaterModOverwritesConflictingTextAndRecordsDiagnostic()
+    {
+        File.WriteAllText(Path.Combine(_root, "Version.txt"), "1.7.0\n");
+        WriteFile("Mods/a/About/About.xml", "<ModMetaData><packageId>a.mod</packageId></ModMetaData>");
+        WriteFile("Mods/b/About/About.xml", "<ModMetaData><packageId>b.mod</packageId></ModMetaData>");
+        WriteFile("Mods/a/Defs/X.xml", "<Defs><ThingDef><defName>T</defName><label>first</label></ThingDef></Defs>");
+        WriteFile("Mods/b/Defs/X.xml", "<Defs><ThingDef><defName>T</defName><label>second</label></ThingDef></Defs>");
+        WriteFile("ModsConfig.xml", "<ModsConfigData><activeMods><li>a.mod</li><li>b.mod</li></activeMods></ModsConfigData>");
+
+        var result = StaticLoader.Load(new StaticLoadOptions(_root));
+        var item = Assert.Single(result.Candidates, c => c.Key == "ThingDef.T.label");
+        Assert.Equal("second", item.Text);
+        Assert.Contains(result.Diagnostics, d => d.Contains("键冲突"));
+    }
+
+    private void WriteFile(string relative, string content)
+    {
+        var path = Path.Combine(_root, relative.Replace('/', Path.DirectorySeparatorChar));
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, content);
+    }
+
+    public void Dispose() { try { Directory.Delete(_root, true); } catch { } }
+}

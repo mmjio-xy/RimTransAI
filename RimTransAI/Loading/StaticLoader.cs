@@ -1,0 +1,178 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Xml.Linq;
+
+namespace RimTransAI.Loading;
+
+public sealed record StaticLoadOptions(
+    string GameRoot,
+    string? GameVersion = null,
+    string? ModsConfigPath = null,
+    IReadOnlyList<string>? LocalModRoots = null,
+    IReadOnlySet<string>? ActiveMods = null);
+
+public sealed record StaticLoadResult(
+    string GameVersion,
+    IReadOnlyList<PlannedFolder> Folders,
+    IReadOnlyList<TranslationCandidate> Candidates,
+    IReadOnlyList<string> Diagnostics);
+
+/// <summary>
+/// L1→L4 静态载入流程（§2）：游戏版本/活动 Mod → catalog → LoadFolders 目录 → 文件系统收集 → DefInjected 键提取。
+/// 纯静态、不执行游戏；用于和官方 zh_core 做覆盖率与键路径回归。
+/// </summary>
+public static class StaticLoader
+{
+    public static StaticLoadResult Load(StaticLoadOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentException.ThrowIfNullOrWhiteSpace(options.GameRoot);
+        var root = Path.GetFullPath(options.GameRoot);
+        var version = options.GameVersion ?? ReadVersion(root) ?? "1.7";
+        IReadOnlyList<string>? activeOrder = options.ActiveMods is null
+            ? ReadActiveMods(options.ModsConfigPath ?? Path.Combine(root, "ModsConfig.xml"))
+            : null;
+        var active = options.ActiveMods ?? new HashSet<string>(activeOrder!, StringComparer.OrdinalIgnoreCase);
+        var diagnostics = new List<string>();
+
+        var mods = DiscoverMods(root, options.LocalModRoots ?? [])
+            .Where(m => active.Count == 0 || active.Contains(m.PackageId))
+            .OrderBy(m => activeOrder is null ? int.MaxValue : IndexOf(activeOrder, m.PackageId))
+            .ThenBy(m => m.PackageId, StringComparer.Ordinal)
+            .ToArray();
+        if (mods.Length == 0) diagnostics.Add("未发现任何含 About/About.xml 的 Mod，或活动列表为空。");
+
+        var folders = new List<PlannedFolder>();
+        var candidates = new Dictionary<string, TranslationCandidate>(StringComparer.Ordinal);
+        foreach (var mod in mods)
+        {
+            foreach (var folder in ResolveFolders(mod, version, active, diagnostics))
+            {
+                folders.Add(folder);
+                using var fs = new DiskFileSystem(folder.FullPath);
+                var prefix = folder.RelativePath == "." ? string.Empty : folder.RelativePath;
+                foreach (var collected in new XmlCollector().CollectFromFileSystem(fs, mod.PackageId, prefix))
+                foreach (var candidate in DefInjectedExtractor.Extract(collected))
+                {
+                    if (candidates.TryGetValue(candidate.Key, out var existing) &&
+                        !string.Equals(existing.Text, candidate.Text, StringComparison.Ordinal))
+                    {
+                        diagnostics.Add($"键冲突 {candidate.Key}: `{existing.Source.RelativePath}`({existing.Text}) 被 `{candidate.Source.RelativePath}`({candidate.Text}) 覆盖（后载入 Mod 胜出）。");
+                    }
+                    candidates[candidate.Key] = candidate;
+                }
+            }
+        }
+
+        return new StaticLoadResult(version, folders, candidates.Values.OrderBy(c => c.Key, StringComparer.Ordinal).ToArray(), diagnostics);
+    }
+
+    private static string? ReadVersion(string gameRoot)
+    {
+        var path = Path.Combine(gameRoot, "Version.txt");
+        return File.Exists(path) ? File.ReadAllText(path).Trim() : null;
+    }
+
+    private static List<string> ReadActiveMods(string modsConfigPath)
+    {
+        if (!File.Exists(modsConfigPath)) return [];
+        var doc = XDocument.Load(modsConfigPath);
+        return doc.Root?.Element("activeMods")?.Elements("li")
+            .Select(li => (li.Value ?? string.Empty).Trim())
+            .Where(s => s.Length > 0).ToList() ?? [];
+    }
+
+    private static IReadOnlyList<ModDescriptor> DiscoverMods(string gameRoot, IReadOnlyList<string> extraRoots)
+    {
+        var roots = new List<string> { gameRoot };
+        roots.AddRange(SafeDirectories(Path.Combine(gameRoot, "Data")));
+        roots.AddRange(SafeDirectories(Path.Combine(gameRoot, "Mods")));
+        roots.AddRange(extraRoots);
+        return ModCatalogBuilder.Build(roots);
+    }
+
+    private static IEnumerable<string> SafeDirectories(string path) =>
+        Directory.Exists(path) ? Directory.EnumerateDirectories(path, "*", SearchOption.TopDirectoryOnly) : [];
+
+    private static int IndexOf(IReadOnlyList<string> order, string packageId) =>
+        Enumerable.Range(0, order.Count).Where(i => string.Equals(order[i], packageId, StringComparison.OrdinalIgnoreCase))
+            .Select(i => (int?)i).FirstOrDefault() ?? int.MaxValue;
+
+    private static IEnumerable<PlannedFolder> ResolveFolders(ModDescriptor mod, string version, IReadOnlySet<string> active, List<string> diagnostics)
+    {
+        var modRoot = Path.GetFullPath(mod.RootPath);
+        var loadFoldersPath = LoadFolders.PathFor(modRoot);
+        IEnumerable<string> relative;
+        if (loadFoldersPath is not null)
+        {
+            var list = LoadFolders.SelectVersionList(XDocument.Load(loadFoldersPath), version, active);
+            if (list is null)
+            {
+                diagnostics.Add($"{mod.PackageId}: LoadFolders.xml 无适用版本键，按默认目录处理。");
+                relative = DefaultDirectories(modRoot, version);
+            }
+            else relative = list;
+        }
+        else relative = DefaultDirectories(modRoot, version);
+
+        foreach (var rel in relative)
+        {
+            var full = Path.GetFullPath(Path.Combine(modRoot, rel));
+            if (Directory.Exists(full))
+                yield return new PlannedFolder(mod.PackageId, LoadingKey.Normalize(rel), full, false);
+            else if (rel != ".")
+                diagnostics.Add($"{mod.PackageId}: 声明目录不存在，已跳过 `{rel}`。");
+        }
+    }
+
+    private static IReadOnlyList<string> DefaultDirectories(string modRoot, string version) =>
+        LoadFolders.ResolveFallbackDirectories(
+            Directory.EnumerateDirectories(modRoot, "*", SearchOption.TopDirectoryOnly)
+                .Select(d => Path.GetFileName(d) ?? d)
+                .Where(d => string.Equals(d, "Common", StringComparison.OrdinalIgnoreCase) || LoadFolders.IsVersionKey(d)),
+            version);
+}
+
+/// <summary>从已收集的 Def XML 中提取 DefInjected 候选（§8.2：类型路德名 + AST 路径）。</summary>
+public static class DefInjectedExtractor
+{
+    private static readonly HashSet<string> NonTextFields = new(StringComparer.OrdinalIgnoreCase)
+        { "defName", "Class", "Name", "ParentName", "First" };
+
+    public static IEnumerable<TranslationCandidate> Extract(CollectedXml collected)
+    {
+        ArgumentNullException.ThrowIfNull(collected);
+        var root = collected.Document.Root;
+        if (root is null) yield break;
+        foreach (var def in root.Elements())
+        {
+            var defType = def.Name.LocalName;
+            if (string.Equals(defType, "Defs", StringComparison.Ordinal)) continue;
+            var defName = (string?)def.Element("defName") ?? (string?)def.Attribute("Name");
+            if (string.IsNullOrWhiteSpace(defName)) continue;
+            foreach (var leaf in Leaves(def, def))
+            {
+                var text = (leaf.Value ?? string.Empty).Trim();
+                if (text.Length is 0 or > 400 || !text.Any(char.IsLetter)) continue;
+                yield return new TranslationCandidate(
+                    AstPath.Build(defType, defName, def, leaf),
+                    text,
+                    defName,
+                    new SourceLocation(collected.Source.PackageId, collected.Source.RelativePath),
+                    collected.Marks);
+            }
+        }
+    }
+
+    private static IEnumerable<XElement> Leaves(XElement defRoot, XElement node)
+    {
+        foreach (var child in node.Elements())
+        {
+            if (NonTextFields.Contains(child.Name.LocalName)) continue;
+            if (child.HasElements) foreach (var nested in Leaves(defRoot, child)) yield return nested;
+            else yield return child;
+        }
+    }
+}
