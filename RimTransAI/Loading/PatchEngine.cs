@@ -26,6 +26,8 @@ public static class PatchEngine
         string Class,
         string? XPath,
         PatchOperationState State,
+        bool? RawResult,
+        IReadOnlyList<string> Targets,
         long StructuralChange,
         IReadOnlyList<string> Diagnostics);
 
@@ -99,6 +101,8 @@ public static class PatchEngine
                 ResolveClass(operation),
                 (string?)operation.Element("xpath"),
                 state,
+                context.LastRawResult,
+                context.Selected.Take(5).Select(DescribeNode).ToArray(),
                 structuralChange,
                 opDiagnostics));
             if (result)
@@ -150,6 +154,10 @@ public static class PatchEngine
         string? SourceName, List<UnknownOperation> UnknownOperations)
     {
         public int FailureCount;
+        /// <summary>当前操作执行前的 worker 原始布尔（success 覆写前）；容器操作取分支结果。</summary>
+        public bool? LastRawResult;
+        /// <summary>当前操作命中的节点（用于 traceability；最多保留 5 个描述）。</summary>
+        public List<XElement> Selected = new();
         public void RecordUnknown(string name, string? xpath, string? detail)
         {
             UnknownOperations.Add(new UnknownOperation(name, xpath));
@@ -176,7 +184,9 @@ public static class PatchEngine
         var className = ResolveClass(operation);
         var xpath = (string?)operation.Element("xpath");
         var success = (string?)operation.Element("success");
+        var isContainer = className is "PatchOperationSequence" or "PatchOperationConditional" or "PatchOperationFindMod";
         var result = ApplyWorker(className, operation, xpath, context);
+        if (!isContainer) context.LastRawResult = result;
         if (success is not null)
         {
             result = success.Trim().ToLowerInvariant() switch
@@ -199,7 +209,7 @@ public static class PatchEngine
                 "PatchOperationSequence" => ApplySequence(operation, context),
                 "PatchOperationConditional" => ApplyConditional(operation, xpath, context),
                 "PatchOperationFindMod" => ApplyFindMod(operation, context),
-                "PatchOperationTest" => SelectNodes(context.Document, xpath).Any(),
+                "PatchOperationTest" => SelectNodes(context, xpath).Any(),
                 "PatchOperationAdd" => ApplyAdd(operation, xpath, context),
                 "PatchOperationInsert" => ApplyInsert(operation, xpath, context),
                 "PatchOperationRemove" => ApplyRemove(xpath, context),
@@ -225,14 +235,37 @@ public static class PatchEngine
     private static bool RecordUnknown(string className, string? xpath, XElement operation, PatchContext context)
     {
         var detail = operation.Attribute("Class") is { } cls ? $" Class=`{cls.Value}`" : string.Empty;
+        // §5.1：记录未知操作“当时”的命中范围（仅静态 XPath 求值，不执行代码），供后续 patch_may_add 溯源。
+        try
+        {
+            SelectNodes(context, xpath);
+        }
+        catch
+        {
+            // 未知操作自带 xpath 也可能写错；不影响诊断。
+        }
         context.RecordUnknown(className, xpath, detail);
         return false;
     }
 
-    private static IEnumerable<XElement> SelectNodes(XDocument document, string? xpath)
+    private static IEnumerable<XElement> SelectNodes(PatchContext context, string? xpath)
     {
         if (string.IsNullOrWhiteSpace(xpath)) return [];
-        return document.XPathSelectElements(xpath);
+        var nodes = context.Document.XPathSelectElements(xpath).ToList();
+        foreach (var node in nodes)
+        {
+            if (!context.Selected.Contains(node)) context.Selected.Add(node);
+        }
+        return nodes;
+    }
+
+    /// <summary>节点身份描述：defName &gt; name &gt; 祖先路径（最多 4 段），供 patch_may_add 溯源使用。</summary>
+    private static string DescribeNode(XElement element)
+    {
+        var defName = (string?)element.Element("defName") ?? (string?)element.Element("name");
+        if (!string.IsNullOrWhiteSpace(defName)) return $"{element.Name.LocalName}:{defName}";
+        var path = element.AncestorsAndSelf().Take(4).Reverse().Select(e => e.Name.LocalName);
+        return string.Join("/", path);
     }
 
     private static bool ApplyAdd(XElement operation, string? xpath, PatchContext context)
@@ -242,7 +275,7 @@ public static class PatchEngine
         var prepend = string.Equals((string?)operation.Element("Order"), "Prepend", StringComparison.OrdinalIgnoreCase)
                       || string.Equals((string?)operation.Attribute("Order"), "Prepend", StringComparison.OrdinalIgnoreCase);
         var any = false;
-        foreach (var target in SelectNodes(context.Document, xpath))
+        foreach (var target in SelectNodes(context, xpath))
         {
             any = true;
             var children = value.Nodes().Select(n => Copy(n)).ToList();
@@ -259,7 +292,7 @@ public static class PatchEngine
         var append = string.Equals((string?)operation.Element("Order"), "Append", StringComparison.OrdinalIgnoreCase)
                      || string.Equals((string?)operation.Attribute("Order"), "Append", StringComparison.OrdinalIgnoreCase);
         var any = false;
-        foreach (var target in SelectNodes(context.Document, xpath).ToList())
+        foreach (var target in SelectNodes(context, xpath).ToList())
         {
             any = true;
             var parent = target.Parent;
@@ -273,13 +306,36 @@ public static class PatchEngine
             {
                 foreach (var node in nodes) target.AddBeforeSelf(node);
             }
+            // 官方对文本节点插入后调用 parent.Normalize()，合并相邻文本。
+            if (target is XText) NormalizeText(target.Parent);
         }
         return any;
     }
 
+    private static void NormalizeText(XElement? parent)
+    {
+        if (parent is null) return;
+        var nodes = parent.Nodes().ToList();
+        var merged = new List<XNode>();
+        foreach (var node in nodes)
+        {
+            if (node is XText text && merged.Count > 0 && merged[^1] is XText previous)
+            {
+                merged[^1] = new XText(previous.Value + text.Value);
+            }
+            else
+            {
+                merged.Add(node);
+            }
+        }
+        if (merged.Count == nodes.Count) return;
+        parent.RemoveNodes();
+        parent.Add(merged);
+    }
+
     private static bool ApplyRemove(string? xpath, PatchContext context)
     {
-        var targets = SelectNodes(context.Document, xpath).ToList();
+        var targets = SelectNodes(context, xpath).ToList();
         foreach (var target in targets) target.Remove();
         return targets.Count > 0;
     }
@@ -289,7 +345,7 @@ public static class PatchEngine
         var value = operation.Element("value");
         if (value is null) return false;
         var any = false;
-        foreach (var target in SelectNodes(context.Document, xpath).ToList())
+        foreach (var target in SelectNodes(context, xpath).ToList())
         {
             any = true;
             var parent = target.Parent;
@@ -305,11 +361,11 @@ public static class PatchEngine
         var name = (string?)operation.Element("name");
         if (string.IsNullOrWhiteSpace(name)) return false;
         var any = false;
-        foreach (var target in SelectNodes(context.Document, xpath).ToList())
+        foreach (var target in SelectNodes(context, xpath).ToList())
         {
             any = true;
+            // 官方 PatchOperationSetName 只保留子节点（InnerXml），不复制属性。
             var replacement = new XElement(name, target.Nodes().Select(n => Copy(n)));
-            foreach (var attribute in target.Attributes()) replacement.SetAttributeValue(attribute.Name, attribute.Value);
             target.ReplaceWith(replacement);
         }
         return any;
@@ -321,7 +377,7 @@ public static class PatchEngine
         var value = (string?)operation.Element("value");
         if (string.IsNullOrWhiteSpace(attribute) || value is null) return false;
         var any = false;
-        foreach (var target in SelectNodes(context.Document, xpath))
+        foreach (var target in SelectNodes(context, xpath))
         {
             if (target.Attribute(attribute) is not null) continue;
             target.SetAttributeValue(attribute, value);
@@ -335,7 +391,7 @@ public static class PatchEngine
         var attribute = (string?)operation.Element("attribute");
         if (string.IsNullOrWhiteSpace(attribute)) return false;
         var any = false;
-        foreach (var target in SelectNodes(context.Document, xpath))
+        foreach (var target in SelectNodes(context, xpath))
         {
             if (target.Attribute(attribute) is null) continue;
             target.Attribute(attribute)!.Remove();
@@ -350,7 +406,7 @@ public static class PatchEngine
         var value = (string?)operation.Element("value");
         if (string.IsNullOrWhiteSpace(attribute) || value is null) return false;
         var any = false;
-        foreach (var target in SelectNodes(context.Document, xpath))
+        foreach (var target in SelectNodes(context, xpath))
         {
             target.SetAttributeValue(attribute, value);
             any = true;
@@ -363,7 +419,7 @@ public static class PatchEngine
         var value = operation.Element("value");
         if (value is null) return false;
         var any = false;
-        foreach (var target in SelectNodes(context.Document, xpath))
+        foreach (var target in SelectNodes(context, xpath))
         {
             var extensions = target.Element("modExtensions") ?? new XElement("modExtensions");
             if (extensions.Parent is null) target.Add(extensions);
@@ -386,7 +442,7 @@ public static class PatchEngine
 
     private static bool ApplyConditional(XElement operation, string? xpath, PatchContext context)
     {
-        var exists = SelectNodes(context.Document, xpath).Any();
+        var exists = SelectNodes(context, xpath).Any();
         var match = operation.Element("match");
         var nomatch = operation.Element("nomatch");
         if (exists)

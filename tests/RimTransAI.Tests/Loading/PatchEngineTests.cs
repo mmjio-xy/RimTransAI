@@ -164,4 +164,193 @@ public sealed class PatchEngineTests
         Assert.True(operation.StructuralChange > 0);
         Assert.Equal(1, report.Applied);
     }
+
+    [Fact]
+    public void SetName_DropsAttributes()
+    {
+        var doc = XDocument.Parse("<Defs><ThingDef><defName>X</defName><label old=\"1\">t</label></ThingDef></Defs>");
+        var patch = XElement.Parse("""
+            <Patch>
+              <Operation Class="PatchOperationSetName">
+                <xpath>Defs/ThingDef[defName="X"]/label</xpath>
+                <name>renamed</name>
+              </Operation>
+            </Patch>
+            """);
+
+        PatchEngine.Apply(doc, [patch], [], []);
+
+        var renamed = doc.Root!.Element("ThingDef")!.Element("renamed");
+        Assert.NotNull(renamed);
+        Assert.Null(renamed!.Attribute("old"));
+        Assert.Equal("t", renamed.Value);
+    }
+
+    [Fact]
+    public void Insert_DefaultPrependsBeforeTarget()
+    {
+        var doc = XDocument.Parse("<Defs><ThingDef><defName>X</defName><label>t</label></ThingDef></Defs>");
+        var patch = XElement.Parse("""
+            <Patch>
+              <Operation Class="PatchOperationInsert">
+                <xpath>Defs/ThingDef[defName="X"]/label</xpath>
+                <value><description>inserted</description></value>
+              </Operation>
+            </Patch>
+            """);
+
+        PatchEngine.Apply(doc, [patch], [], []);
+
+        var names = doc.Root!.Element("ThingDef")!.Elements().Select(e => e.Name.LocalName).ToArray();
+        Assert.Equal("description", names[1]);
+        Assert.Equal("label", names[2]);
+    }
+
+    [Fact]
+    public void AttributeAdd_WhenAlreadyPresent_IsFailure()
+    {
+        var doc = XDocument.Parse("<Defs><ThingDef><defName>X</defName></ThingDef></Defs>");
+        var patch = XElement.Parse("""
+            <Patch>
+              <Operation Class="PatchOperationAttributeAdd">
+                <xpath>Defs/ThingDef[defName="X"]</xpath>
+                <attribute>MayRequire</attribute>
+                <value>a</value>
+              </Operation>
+            </Patch>
+            """);
+        doc.Root!.Element("ThingDef")!.SetAttributeValue("MayRequire", "existing");
+        var diagnostics = new List<string>();
+
+        var report = PatchEngine.ApplyWithReport(doc, [patch], [], diagnostics);
+
+        Assert.Equal(0, report.Applied);
+        Assert.Equal(1, report.Failed);
+        Assert.Equal("existing", (string?)doc.Root!.Element("ThingDef")!.Attribute("MayRequire"));
+    }
+
+    [Fact]
+    public void Conditional_MatchedWithoutBranches_IsFailure()
+    {
+        var doc = XDocument.Parse("<Defs><ThingDef><defName>X</defName></ThingDef></Defs>");
+        var patch = XElement.Parse("""
+            <Patch>
+              <Operation Class="PatchOperationConditional">
+                <xpath>Defs/ThingDef[defName="X"]</xpath>
+              </Operation>
+            </Patch>
+            """);
+
+        // 官方语义：xpath 命中但 match 为空 → return nomatch != null → false。
+        var applied = PatchEngine.Apply(doc, [patch], [], []);
+        Assert.Equal(0, applied);
+    }
+
+    [Fact]
+    public void FindMod_InactiveWithoutNomatch_IsSuccess()
+    {
+        var doc = XDocument.Parse("<Defs><ThingDef><defName>X</defName></ThingDef></Defs>");
+        var patch = XElement.Parse("""
+            <Patch>
+              <Operation Class="PatchOperationFindMod">
+                <mods><li>NotActive</li></mods>
+              </Operation>
+            </Patch>
+            """);
+
+        var applied = PatchEngine.Apply(doc, [patch], [], []);
+        Assert.Equal(1, applied);
+    }
+
+    [Fact]
+    public void ClassBranch_SeesPriorMutation()
+    {
+        var doc = XDocument.Parse("<Defs><ThingDef><defName>X</defName></ThingDef></Defs>");
+        var patch = XElement.Parse("""
+            <Patch>
+              <Operation Class="PatchOperationSequence">
+                <operations>
+                  <li Class="PatchOperationAdd"><xpath>Defs/ThingDef[defName="X"]</xpath><value><description>d</description></value></li>
+                  <li Class="PatchOperationConditional">
+                    <xpath>Defs/ThingDef[defName="X"]/description</xpath>
+                    <match><Operation Class="PatchOperationAdd"><xpath>Defs/ThingDef[defName="X"]</xpath><value><tested>yes</tested></value></Operation></match>
+                  </li>
+                </operations>
+              </Operation>
+            </Patch>
+            """);
+
+        var applied = PatchEngine.Apply(doc, [patch], [], []);
+
+        Assert.Equal(1, applied);
+        Assert.NotNull(doc.Root!.Element("ThingDef")!.Element("tested"));
+    }
+
+    [Fact]
+    public void InvalidXPath_IsFailure_ButLaterOperationsContinue()
+    {
+        var doc = XDocument.Parse("<Defs><ThingDef><defName>X</defName></ThingDef></Defs>");
+        var patch = XElement.Parse("""
+            <Patch>
+              <Operation Class="PatchOperationAdd">
+                <xpath>Defs/ThingDef[defName="</xpath>
+                <value><bad>1</bad></value>
+              </Operation>
+              <Operation Class="PatchOperationAdd">
+                <xpath>Defs/ThingDef[defName="X"]</xpath>
+                <value><description>ok</description></value>
+              </Operation>
+            </Patch>
+            """);
+
+        var report = PatchEngine.ApplyWithReport(doc, [patch], [], []);
+
+        Assert.Equal(1, report.Failed);
+        Assert.Equal(1, report.Applied);
+        Assert.Equal("ok", (string?)doc.Root!.Element("ThingDef")!.Element("description"));
+    }
+
+    [Fact]
+    public void Insert_AppendPlacesTwoNodesInOfficialReverseOrder()
+    {
+        var doc = XDocument.Parse("<Defs><ThingDef><defName>X</defName><label>t</label></ThingDef></Defs>");
+        var patch = XElement.Parse("""
+            <Patch>
+              <Operation Class="PatchOperationInsert">
+                <xpath>Defs/ThingDef[defName="X"]/label</xpath>
+                <Order>Append</Order>
+                <value><a/><b/></value>
+              </Operation>
+            </Patch>
+            """);
+
+        PatchEngine.Apply(doc, [patch], [], []);
+
+        var names = doc.Root!.Element("ThingDef")!.Elements().Select(e => e.Name.LocalName).ToArray();
+        Assert.Equal(new[] { "defName", "label", "b", "a" }, names);
+    }
+
+    [Fact]
+    public void UnknownPatch_RecordsTargetsBeforeLaterDelete()
+    {
+        var doc = XDocument.Parse("<Defs><ThingDef><defName>X</defName><label>t</label></ThingDef></Defs>");
+        var patch = XElement.Parse("""
+            <Patch>
+              <Operation Class="MyMod.PatchOperationCustom">
+                <xpath>Defs/ThingDef[defName="X"]</xpath>
+              </Operation>
+              <Operation Class="PatchOperationRemove">
+                <xpath>Defs/ThingDef[defName="X"]</xpath>
+              </Operation>
+            </Patch>
+            """);
+
+        var report = PatchEngine.ApplyWithReport(doc, [patch], [], []);
+
+        var unknownOp = report.Operations[0];
+        Assert.Equal(PatchEngine.PatchOperationState.Unknown, unknownOp.State);
+        Assert.Contains("ThingDef:X", unknownOp.Targets);
+        Assert.Equal(0, report.Failed);
+        Assert.Equal(1, report.Applied);
+    }
 }
