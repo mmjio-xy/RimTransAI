@@ -25,6 +25,11 @@ public sealed class AcceptanceTests
         {
             // 干净克隆没有 .local 语料（游戏安装 + 官方语言包），跳过验收；
             // 本地/CI 需检出语料后设置 RIMTRANS_REPO 或从仓库根运行。
+            if (Environment.GetEnvironmentVariable("RT_REQUIRE_FIXTURES") == "1")
+            {
+                Assert.Fail("RT_REQUIRE_FIXTURES=1 但缺少 .local 验收语料（游戏安装 / 官方语言包）。");
+            }
+
             return;
         }
 
@@ -75,6 +80,32 @@ public sealed class AcceptanceTests
         // 溯源（§10）：候选必须带提取原因与来源上下文。
         var items = StaticScanItemMapper.ToItems(result, usedFieldModel: true);
         Assert.Equal(items.Count, ScanAcceptanceService.CountTraceable(items));
+    }
+
+    /// <summary>
+    /// B12 固定基线端到端：同一输入连续两次扫描的候选键序列必须完全一致（确定性），
+    /// 且结果非空；缺少语料时按 RT_REQUIRE_FIXTURES 约定失败而不是静默通过。
+    /// </summary>
+    [Fact]
+    public void Pinned9833_EndToEnd()
+    {
+        var local = LocalData.Default;
+        if (local is null)
+        {
+            if (Environment.GetEnvironmentVariable("RT_REQUIRE_FIXTURES") == "1")
+            {
+                Assert.Fail("RT_REQUIRE_FIXTURES=1 但缺少 .local 验收语料（游戏安装 / 官方语言包）。");
+            }
+
+            return;
+        }
+
+        var options = new StaticLoadOptions(local.GameRoot, Metadata: local.Metadata);
+        var first = StaticLoader.Load(options).Candidates.Select(candidate => candidate.Key).ToArray();
+        var second = StaticLoader.Load(options).Candidates.Select(candidate => candidate.Key).ToArray();
+
+        Assert.NotEmpty(first);
+        Assert.Equal(first, second);
     }
 
     /// <summary>仓库内 .local 语料目录（游戏安装 + 官方语言包 + 反编译程序集）的定位。</summary>

@@ -16,14 +16,22 @@ public sealed record OracleComparisonResult(
     int RuntimeCount,
     int Matched,
     IReadOnlyList<string> MissingFromScan,
-    IReadOnlyList<string> ExtraInScan);
+    IReadOnlyList<string> ExtraInScan,
+    bool IsVerified,
+    IReadOnlyList<string> Problems);
+
+/// <summary>
+/// 运行时导出证据标记：早期快照（翻译注入完成前导出）或含占位符的导出不能计为成功对照。
+/// </summary>
+public sealed record OracleEvidence(bool IsEarlySnapshot, bool HasPlaceholders);
 
 public static class RuntimeOracleComparison
 {
     /// <summary>对比两套键集合（先做官方两代格式归一化，问题口径与验收一致）。</summary>
     public static OracleComparisonResult Compare(
         IEnumerable<string> scanKeys,
-        IEnumerable<string> runtimeKeys)
+        IEnumerable<string> runtimeKeys,
+        OracleEvidence? evidence = null)
     {
         ArgumentNullException.ThrowIfNull(scanKeys);
         ArgumentNullException.ThrowIfNull(runtimeKeys);
@@ -38,12 +46,20 @@ public static class RuntimeOracleComparison
             .Where(key => !runtime.Contains(key))
             .OrderBy(key => key, StringComparer.Ordinal)
             .ToArray();
+        var problems = new List<string>();
+        if (evidence is { IsEarlySnapshot: true })
+            problems.Add("运行时快照早于翻译注入完成，不能作为验收对照");
+        if (evidence is { HasPlaceholders: true })
+            problems.Add("运行时导出含未替换占位符，不能作为验收对照");
+
         return new OracleComparisonResult(
             scan.Count,
             runtime.Count,
             runtime.Count - missing.Length,
             missing,
-            extra);
+            extra,
+            problems.Count == 0,
+            problems);
     }
 
     /// <summary>

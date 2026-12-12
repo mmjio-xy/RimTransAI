@@ -53,6 +53,29 @@ public sealed class RuntimeOracleComparisonTests : IDisposable
         act.Should().Throw<FileNotFoundException>();
     }
 
+    [Fact]
+    public void EarlySnapshotOrPlaceholder_NotSuccess()
+    {
+        // B12 §7.2：早期快照或占位符导出不能计为成功对照。
+        var early = RuntimeOracleComparison.Compare(
+            ["A.label"],
+            ["A.label"],
+            new OracleEvidence(IsEarlySnapshot: true, HasPlaceholders: false));
+        early.IsVerified.Should().BeFalse();
+        early.Problems.Should().Contain(problem => problem.Contains("早于翻译注入"));
+
+        var placeholder = RuntimeOracleComparison.Compare(
+            ["A.label"],
+            ["A.label"],
+            new OracleEvidence(IsEarlySnapshot: false, HasPlaceholders: true));
+        placeholder.IsVerified.Should().BeFalse();
+        placeholder.Problems.Should().Contain(problem => problem.Contains("占位符"));
+
+        var verified = RuntimeOracleComparison.Compare(["A.label"], ["A.label"]);
+        verified.IsVerified.Should().BeTrue();
+        verified.Problems.Should().BeEmpty();
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_tempDirectory))
