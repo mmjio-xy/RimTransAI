@@ -196,6 +196,11 @@ public sealed class CecilTypeMetadataProvider : ITypeMetadataProvider, IDisposab
     {
         isDefReference = false;
         if (fieldType.FullName == "System.String") return (FieldKind.String, null);
+        // SlateRef<T> 是值类型包装：内部字段 slateRef 带 [MustTranslate_SlateRef]，官方 walker 会递归其 fields。
+        if (fieldType is GenericInstanceType slateRefType && slateRefType.ElementType.FullName.Contains("SlateRef`1", StringComparison.Ordinal))
+        {
+            return (FieldKind.CustomType, slateRefType.ElementType.FullName);
+        }
         if (fieldType is GenericInstanceType generic && generic.GenericArguments.Count == 1)
         {
             var element = generic.GenericArguments[0];
@@ -226,7 +231,7 @@ public sealed class CecilTypeMetadataProvider : ITypeMetadataProvider, IDisposab
     }
 
     private static bool IsCustomClass(TypeDefinition type) =>
-        type.IsClass && !type.IsAbstract && !type.IsEnum && !type.IsValueType &&
+        type.IsClass && !type.IsEnum && !type.IsValueType &&
         !type.FullName.StartsWith("System.", StringComparison.Ordinal) &&
         !type.FullName.StartsWith("UnityEngine.", StringComparison.Ordinal);
 

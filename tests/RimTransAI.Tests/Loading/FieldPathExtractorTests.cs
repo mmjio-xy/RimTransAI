@@ -36,6 +36,7 @@ public sealed class FieldPathExtractorTests
         bool unsaved = false,
         bool mayTranslate = false,
         bool mustTranslate = false,
+        bool mustTranslateSlateRef = false,
         bool isDefReference = false,
         int? handlePriority = null,
         params string[] aliases) =>
@@ -49,6 +50,7 @@ public sealed class FieldPathExtractorTests
             Unsaved = unsaved,
             MayTranslate = mayTranslate,
             MustTranslate = mustTranslate,
+            MustTranslateSlateRef = mustTranslateSlateRef,
             IsDefReference = isDefReference,
             HasTranslationHandle = handlePriority is not null,
             TranslationHandlePriority = handlePriority ?? 0,
@@ -70,6 +72,41 @@ public sealed class FieldPathExtractorTests
         .Add("RimWorld.TipSetDef", Field("tips", FieldKind.StringCollection));
 
     private static XElement Load(string xml) => XElement.Parse(xml);
+
+    [Fact]
+    public void ResolvesConcreteClassByIdForAbstractCollectionElements()
+    {
+        var provider = new FakeProvider()
+            .Add("RimWorld.CompProperties", Field("chargeNoun"))
+            .Add("RimWorld.CompProperties_ApparelReloadable", Field("chargeNoun"))
+            .Add("RimWorld.ThingDef", Field("comps", FieldKind.CustomTypeCollection, "RimWorld.CompProperties"));
+        var xml = Load("""
+            <ThingDef>
+              <defName>T</defName>
+              <comps>
+                <li Class="CompProperties_ApparelReloadable"><chargeNoun>firefoam pop</chargeNoun></li>
+              </comps>
+            </ThingDef>
+            """);
+        var fields = new FieldPathExtractor(provider).Extract("ThingDef", xml);
+        Assert.Equal("T.comps.0.chargeNoun", Assert.Single(fields).Key);
+    }
+
+    [Fact]
+    public void MapsSlateRefTextToSlateRefKeyUnderTKey()
+    {
+        var provider = new FakeProvider()
+            .Add("RimWorld.QuestGen.SlateRef`1", Field("slateRef", mustTranslateSlateRef: true))
+            .Add("RimWorld.QuestNode_Letter", Field("label", FieldKind.CustomType, "RimWorld.QuestGen.SlateRef`1"));
+        var xml = Load("""
+            <QuestNode_Letter>
+              <defName>Q</defName>
+              <label TKey="LetterLabelX">Quest expired: [resolvedQuestName]</label>
+            </QuestNode_Letter>
+            """);
+        var fields = new FieldPathExtractor(provider).Extract("QuestNode_Letter", xml);
+        Assert.Equal("Q.LetterLabelX.slateRef", Assert.Single(fields).Key);
+    }
 
     [Fact]
     public void ExtractsStringFieldPath()

@@ -47,44 +47,84 @@ public sealed class FieldPathExtractor
         var defName = (string?)defElement.Element("defName") ?? (string?)defElement.Attribute("Name");
         if (string.IsNullOrWhiteSpace(defName)) return Array.Empty<ExtractedField>();
         var results = new List<ExtractedField>();
-        Walk(defElement, type, defName!, defName!, results);
+        Walk(defElement, type, defName!, defName!, null, results);
         return results;
     }
 
-    private void Walk(XElement node, TypeMetadata type, string normalizedPath, string suggestedPath, List<ExtractedField> results)
+    private void Walk(XElement node, TypeMetadata type, string normalizedPath, string suggestedPath, string? tKeyBase, List<ExtractedField> results)
     {
         foreach (var child in node.Elements())
         {
             if (NonFieldElements.Contains(child.Name.LocalName)) continue;
             var field = type.FindField(child.Name.LocalName);
             if (field is null) continue;
+            // 1.7 TKey：元素带 TKey 属性时，键路径整体替换为 defName + "." + TKey；
+            // 其下 SlateRef 字段再追加 ".slateRef"（官方 1.7 语言包格式，如 OpportunitySite_BanditCamp.LetterLabelQuestExpired.slateRef）。
+            var childTKey = (string?)child.Attribute(TKeyAttributeName) is { Length: > 0 } prefix
+                ? DefNameOf(normalizedPath) + "." + prefix
+                : tKeyBase;
+            // SlateRef<T> 在 XML 中的值就是元素自身文本：官方反序列化把 InnerText 赋给内部 slateRef 字段，
+            // 字段带 [MustTranslate_SlateRef]，walker 路径为 <字段>.slateRef。
+            if (field.Kind == FieldKind.CustomType && field.FieldTypeName.Contains("SlateRef`1", StringComparison.Ordinal))
+            {
+                var slateText = textReader.Read(child).Value;
+                if (!string.IsNullOrWhiteSpace(slateText))
+                {
+                    var slateKey = childTKey is not null
+                        ? childTKey + ".slateRef"
+                        : suggestedPath + "." + field.Name + ".slateRef";
+                    results.Add(new ExtractedField(
+                        slateKey,
+                        normalizedPath + "." + field.Name + ".slateRef",
+                        slateText,
+                        field.MayTranslate));
+                }
+                continue;
+            }
             switch (field.Kind)
             {
                 case FieldKind.String:
-                    EmitString(child, field, normalizedPath, suggestedPath, results);
+                    EmitString(child, field, normalizedPath, suggestedPath, childTKey, results);
                     break;
                 case FieldKind.StringCollection:
                     EmitStringCollection(child, field, normalizedPath, suggestedPath, results);
                     break;
                 case FieldKind.CustomType:
                 {
-                    var nested = metadata.Find(field.FieldTypeName);
+                    // 抽象声明类型（如 CompProperties、RulePack）在 XML 上用 Class 属性指定具体子类，
+                    // 优先按 Class 解析，回退到声明类型。
+                    var className = (string?)child.Attribute("Class");
+                    var declaredType = field.ElementTypeName ?? field.FieldTypeName;
+                    var nested = !string.IsNullOrWhiteSpace(className)
+                        ? metadata.Find(className!) ?? metadata.Find(declaredType)
+                        : metadata.Find(declaredType);
                     if (nested is null) break;
-                    Walk(child, nested, normalizedPath + "." + field.Name, suggestedPath + "." + field.Name, results);
+                    Walk(child, nested, normalizedPath + "." + field.Name, suggestedPath + "." + field.Name, childTKey, results);
                     break;
                 }
                 case FieldKind.CustomTypeCollection:
                 {
-                    var elementType = metadata.Find(field.ElementTypeName!);
-                    if (elementType is null) break;
+                    // 列表元素可带 Class 属性指定具体子类（如 comps 里的 CompApparelReloadable），
+                    // 官方 walker 用 li 元素的实际 Class 反序列化，而不是字段声明类型。
+                    var defaultType = metadata.Find(field.ElementTypeName!);
                     var items = child.Elements("li").ToList();
+                    var elementType = items
+                        .Select(li => (string?)li.Attribute("Class"))
+                        .Where(name => !string.IsNullOrWhiteSpace(name))
+                        .Select(name => metadata.Find(name!))
+                        .FirstOrDefault(type => type is not null) ?? defaultType;
+                    if (elementType is null) break;
                     var handles = ComputeHandles(items, elementType);
                     for (var i = 0; i < items.Count; i++)
                     {
+                        var itemType = (string?)items[i].Attribute("Class") is { Length: > 0 } className
+                            ? metadata.Find(className) ?? elementType
+                            : elementType;
                         var segment = handles[i] ?? i.ToString();
-                        Walk(items[i], elementType,
+                        Walk(items[i], itemType,
                             normalizedPath + "." + field.Name + "." + i,
                             suggestedPath + "." + field.Name + "." + segment,
+                            childTKey,
                             results);
                     }
                     break;
@@ -93,16 +133,19 @@ public sealed class FieldPathExtractor
         }
     }
 
-    private void EmitString(XElement element, TypeFieldMetadata field, string normalizedPath, string suggestedPath, List<ExtractedField> results)
+    private void EmitString(XElement element, TypeFieldMetadata field, string normalizedPath, string suggestedPath, string? tKeyBase, List<ExtractedField> results)
     {
         if (field.NoTranslate || field.Unsaved || field.IsDefReference) return;
         var text = textReader.Read(element).Value;
         if (string.IsNullOrWhiteSpace(text)) return;
-        // 1.7 TKey：节点带 TKey 属性时键为 defName + "." + TKey（TKeySystem.Parse 的 tKeyPath）。
-        var tKey = (string?)element.Attribute(TKeyAttributeName);
+        // SlateRef 字段（[MustTranslate_SlateRef]）在官方 walker 中路径追加 ".slateRef"。
+        var suffix = field.MustTranslateSlateRef ? ".slateRef" : string.Empty;
+        var key = tKeyBase is not null
+            ? tKeyBase + suffix
+            : suggestedPath + "." + field.Name + suffix;
         results.Add(new ExtractedField(
-            tKey is not null ? DefNameOf(normalizedPath) + "." + tKey : suggestedPath + "." + field.Name,
-            normalizedPath + "." + field.Name,
+            key,
+            normalizedPath + "." + field.Name + suffix,
             text,
             field.MayTranslate));
     }
