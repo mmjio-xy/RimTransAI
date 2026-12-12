@@ -59,6 +59,25 @@ public sealed class StaticLoaderTests
     }
 
     [Fact]
+    public void Load_TreatsSlashAsModRootInsteadOfDriveRoot()
+    {
+        File.WriteAllText(Path.Combine(_root, "Version.txt"), "1.7.4990 rev1069\n");
+        WriteFile("Mods/m1/About/About.xml", "<ModMetaData><packageId>test.mod</packageId></ModMetaData>");
+        WriteFile("Mods/m1/LoadFolders.xml", "<loadFolders><v1.7><li>/</li><li>1.7</li></v1.7></loadFolders>");
+        WriteFile("Mods/m1/Defs/A.xml",
+            "<Defs><ThingDef><defName>A</defName><label>alpha</label></ThingDef></Defs>");
+        WriteFile("Mods/m1/1.7/Defs/B.xml",
+            "<Defs><ThingDef><defName>B</defName><label>beta</label></ThingDef></Defs>");
+        WriteFile("ModsConfig.xml", "<ModsConfigData><activeMods><li>test.mod</li></activeMods></ModsConfigData>");
+
+        var result = StaticLoader.Load(new StaticLoadOptions(_root));
+
+        Assert.Equal(new[] { ".", "1.7" }, result.Folders.Select(f => f.RelativePath));
+        Assert.Contains(result.Candidates, c => c.Key == "ThingDef.A.label" && c.Source.RelativePath == "Defs/A.xml");
+        Assert.Contains(result.Candidates, c => c.Key == "ThingDef.B.label" && c.Source.RelativePath == "1.7/Defs/B.xml");
+    }
+
+    [Fact]
     public void Load_LaterModOverwritesConflictingTextAndRecordsDiagnostic()
     {
         File.WriteAllText(Path.Combine(_root, "Version.txt"), "1.7.0\n");

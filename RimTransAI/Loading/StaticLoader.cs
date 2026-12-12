@@ -66,8 +66,13 @@ public static class StaticLoader
             foreach (var folder in ResolveFolders(mod, version, active, diagnostics))
             {
                 folders.Add(folder);
-                using var fs = new DiskFileSystem(folder.FullPath);
-                var prefix = folder.RelativePath == "." ? string.Empty : folder.RelativePath;
+                // §2.2：官方 XmlAssetsInModFolder 对每个 loadFolders 条目只递归该条目的 `Defs/` 子目录
+                // （folderPath="Defs/"），根条目 `/` 不会递归到 1.5/1.6/1.7 版本目录里。
+                var defsDir = Path.Combine(folder.FullPath, "Defs");
+                if (!Directory.Exists(defsDir))
+                    continue;
+                using var fs = new DiskFileSystem(defsDir);
+                var prefix = folder.RelativePath == "." ? "Defs" : folder.RelativePath + "/Defs";
                 foreach (var item in new XmlCollector().CollectFromFileSystem(fs, mod.PackageId, prefix))
                     collected.Add((item, modOrder));
             }
@@ -448,12 +453,25 @@ public static class StaticLoader
 
         foreach (var rel in relative)
         {
-            var full = Path.GetFullPath(Path.Combine(modRoot, rel));
+            // 官方 LoadFolders 语义：`/` 表示 Mod 根目录；这里必须先把 `/`、`\` 与首尾分隔符归一化，
+            // 否则 Path.Combine(modRoot, "/") 会得到驱动器根（如 C:\），枚举整个磁盘。
+            var normalized = NormalizeRelativeFolder(rel);
+            var full = Path.GetFullPath(Path.Combine(
+                modRoot,
+                normalized == "." ? string.Empty : normalized.Replace('/', Path.DirectorySeparatorChar)));
             if (Directory.Exists(full))
-                yield return new PlannedFolder(mod.PackageId, LoadingKey.Normalize(rel), full, false);
-            else if (rel != ".")
+                yield return new PlannedFolder(mod.PackageId, LoadingKey.Normalize(normalized), full, false);
+            else if (normalized != ".")
                 diagnostics.Add($"{mod.PackageId}: 声明目录不存在，已跳过 `{rel}`。");
         }
+    }
+
+    private static string NormalizeRelativeFolder(string rel)
+    {
+        var normalized = rel.Trim().Replace('\\', '/');
+        normalized = normalized.TrimStart('/');
+        normalized = normalized.TrimEnd('/');
+        return normalized.Length == 0 ? "." : normalized;
     }
 
     private static IReadOnlyList<string> DefaultDirectories(string modRoot, string version) =>

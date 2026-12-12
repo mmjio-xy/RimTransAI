@@ -248,10 +248,16 @@ public sealed class CecilTypeMetadataProvider : ITypeMetadataProvider, IDisposab
 
     private TypeDefinition? Resolve(TypeReference reference)
     {
+        // 跨程序集引用（例如 Mod DLL 的类型继承自 Assembly-CSharp 的 Verse.Def/自定义基类）：
+        // Cecil 的 reference.Resolve() 依赖磁盘解析器，未注册解析器时会抛 AssemblyResolutionException，
+        // 导致 Mod 自定义 Def 类型无法解析字段。这里优先使用已索引的类型字典。
+        if (typeDefinitions.TryGetValue(reference.FullName, out var known)) return known;
         try
         {
             var resolved = reference.Resolve();
-            return resolved is not null && assemblies.Contains(resolved.Module.Assembly) ? resolved : null;
+            if (resolved is null) return null;
+            if (typeDefinitions.TryGetValue(resolved.FullName, out var loaded)) return loaded;
+            return assemblies.Contains(resolved.Module.Assembly) ? resolved : null;
         }
         catch (AssemblyResolutionException)
         {
