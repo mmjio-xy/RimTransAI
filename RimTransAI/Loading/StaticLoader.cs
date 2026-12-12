@@ -211,10 +211,15 @@ public static class StaticLoader
             var list = LoadFolders.SelectVersionList(XDocument.Load(loadFoldersPath), version, active);
             if (list is null)
             {
-                diagnostics.Add($"{mod.PackageId}: LoadFolders.xml 无适用版本键，按默认目录处理。");
+                diagnostics.Add($"{mod.PackageId}: LoadFolders.xml 无版本键，按默认目录处理。");
                 relative = DefaultDirectories(modRoot, version);
             }
-            else relative = list;
+            else
+            {
+                if (list.Count == 0)
+                    diagnostics.Add($"{mod.PackageId}: LoadFolders.xml 无兼容当前版本 {version} 的列表，按官方行为不加载任何目录。");
+                relative = list;
+            }
         }
         else relative = DefaultDirectories(modRoot, version);
 

@@ -110,6 +110,45 @@ public sealed class StaticLoaderTests
         Assert.Equal("派系", result.Keyed.ByKey["Misc.Names.FactionName"].Text);
     }
 
+    [Fact]
+    public void Load_WithOnlyObsoleteLoadFoldersVersion_LoadsNoFolders()
+    {
+        File.WriteAllText(Path.Combine(_root, "Version.txt"), "1.7.4990 rev1069\n");
+        WriteFile("Mods/old/About/About.xml", "<ModMetaData><packageId>old.mod</packageId></ModMetaData>");
+        WriteFile("Mods/old/LoadFolders.xml", "<loadFolders><v1.6><li>1.6</li></v1.6></loadFolders>");
+        WriteFile("Mods/old/1.6/Defs/A.xml",
+            "<Defs><ThingDef><defName>A</defName><label>alpha</label></ThingDef></Defs>");
+        File.WriteAllText(Path.Combine(_root, "ModsConfig.xml"),
+            "<ModsConfigData><activeMods><li>old.mod</li></activeMods></ModsConfigData>");
+
+        var result = StaticLoader.Load(new StaticLoadOptions(_root));
+
+        Assert.Empty(result.Folders);
+        Assert.DoesNotContain(result.Candidates, c => c.Key == "ThingDef.A.label");
+        Assert.Contains(result.Diagnostics, d => d.Contains("无兼容当前版本"));
+    }
+
+    [Fact]
+    public void Load_MergesAllCompatibleLoadFoldersVersions()
+    {
+        File.WriteAllText(Path.Combine(_root, "Version.txt"), "1.7.4990 rev1069\n");
+        WriteFile("Mods/m/About/About.xml", "<ModMetaData><packageId>m.mod</packageId></ModMetaData>");
+        WriteFile("Mods/m/LoadFolders.xml",
+            "<loadFolders><v1.7><li>1.7a</li></v1.7><v1.7.1><li>1.7b</li></v1.7.1></loadFolders>");
+        WriteFile("Mods/m/1.7a/Defs/A.xml",
+            "<Defs><ThingDef><defName>A</defName><label>alpha</label></ThingDef></Defs>");
+        WriteFile("Mods/m/1.7b/Defs/B.xml",
+            "<Defs><ThingDef><defName>B</defName><label>beta</label></ThingDef></Defs>");
+        File.WriteAllText(Path.Combine(_root, "ModsConfig.xml"),
+            "<ModsConfigData><activeMods><li>m.mod</li></activeMods></ModsConfigData>");
+
+        var result = StaticLoader.Load(new StaticLoadOptions(_root));
+
+        Assert.Equal(new[] { "1.7a", "1.7b" }, result.Folders.Select(f => f.RelativePath));
+        Assert.Contains(result.Candidates, c => c.Key == "ThingDef.A.label");
+        Assert.Contains(result.Candidates, c => c.Key == "ThingDef.B.label");
+    }
+
     private void WriteTar(string relative, params (string Name, string Content)[] entries)
     {
         var path = Path.Combine(_root, relative.Replace('/', Path.DirectorySeparatorChar));

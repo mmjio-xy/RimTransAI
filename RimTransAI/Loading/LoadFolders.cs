@@ -24,37 +24,43 @@ public static class LoadFolders
     public static bool IsVersionKey(string key) => Regex.IsMatch(key.Trim(), @"^v?\d+\.\d+(?:\.\d+)?$", RegexOptions.IgnoreCase);
 
     /// <summary>
-    /// 选择 `<v>` 列表：先精确匹配 major.minor（1.7 → 1.7.x），否则取不高于当前版本的最大版本键。
-    /// 未找到任何适用列表时返回 null。
+    /// 选择兼容当前版本的 `<v>` 列表（官方 `AllLoadFolders` 语义）：所有版本键 `floor ≤ v ≤ current`
+    /// 的列表按声明顺序合并（同一 Mod 可同时加载多个版本目录）；floor 默认取当前主.次版本，
+    /// 对应官方 1.7 的 `FirstAssetPackVersion`（1.7）——1.6 及更早的版本键在 1.7 下不再加载。
+    /// 无任何版本键时返回 null（调用方回退默认版本目录规则）；有版本键但都不兼容时返回空列表
+    /// （官方行为：不加载任何目录，而不是回退默认规则）。
     /// </summary>
-    public static IReadOnlyList<string>? SelectVersionList(XDocument loadFolders, string gameVersion, IReadOnlySet<string>? activeMods = null)
+    public static IReadOnlyList<string>? SelectVersionList(
+        XDocument loadFolders,
+        string gameVersion,
+        IReadOnlySet<string>? activeMods = null,
+        Version? firstAssetPackVersion = null)
     {
         ArgumentNullException.ThrowIfNull(loadFolders);
         ArgumentException.ThrowIfNullOrWhiteSpace(gameVersion);
         var current = ParseVersion(gameVersion) ?? throw new ArgumentException($"无法解析版本号: {gameVersion}", nameof(gameVersion));
 
-        var lists = (loadFolders.Root?.Elements() ?? Enumerable.Empty<XElement>())
+        var versionElements = (loadFolders.Root?.Elements() ?? Enumerable.Empty<XElement>())
             .Where(e => IsVersionKey(e.Name.LocalName))
-            .Select(e => (Key: e.Name.LocalName.TrimStart('v', 'V'), Element: e, Version: ParseVersion(e.Name.LocalName)))
-            .Where(x => x.Version is not null)
             .ToArray();
+        if (versionElements.Length == 0) return null;
 
-        var exact = lists.FirstOrDefault(x => x.Version!.Major == current.Major && x.Version.Minor == current.Minor);
-        var chosen = exact.Element ?? lists
-            .Where(x => x.Version! < current && x.Version!.Major == current.Major && x.Version.Minor <= current.Minor)
-            .OrderByDescending(x => x.Version)
-            .FirstOrDefault().Element;
-        if (chosen is null) return null;
-
+        var floor = firstAssetPackVersion ?? new Version(current.Major, current.Minor);
         var mods = activeMods ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        // 版本元素自身也可能带 IfModActive/IfModNotActive：条件不满足时整组不可用（§3.2）。
-        if (!IsActive(chosen, mods) || HasInactiveConditional(chosen, mods)) return Array.Empty<string>();
-
-        var entries = chosen.Elements().Where(e => e.Name.LocalName == "li")
-            .Where(e => IsActive(e, mods) && !HasInactiveConditional(e, mods))
-            .Select(e => (e.Value ?? string.Empty).Trim())
-            .Where(s => s.Length > 0)
-            .ToArray();
+        var entries = new List<string>();
+        foreach (var element in versionElements)
+        {
+            var version = ParseVersion(element.Name.LocalName);
+            if (version is null || version < floor || version > current) continue;
+            // 版本元素自身也可能带 IfModActive/IfModNotActive：条件不满足时整组不可用（§3.2）。
+            if (!IsActive(element, mods) || HasInactiveConditional(element, mods)) continue;
+            foreach (var li in element.Elements().Where(e => e.Name.LocalName == "li"))
+            {
+                if (!IsActive(li, mods) || HasInactiveConditional(li, mods)) continue;
+                var value = (li.Value ?? string.Empty).Trim();
+                if (value.Length > 0) entries.Add(value);
+            }
+        }
         return entries;
     }
 

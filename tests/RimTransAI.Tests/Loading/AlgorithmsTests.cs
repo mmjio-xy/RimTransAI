@@ -16,10 +16,18 @@ public sealed class LoadFoldersTests
     }
 
     [Fact]
-    public void SelectVersionList_FallsBackToHighestNotNewerVersion()
+    public void SelectVersionList_IgnoresVersionsBelowAssetPackFloor()
     {
+        // 官方 1.7 的 FirstAssetPackVersion = 1.7：v1.5/v1.6 在 1.7 下不再加载。
         var doc = Doc("<loadFolders><v1.5><li>1.5</li></v1.5><v1.6><li>1.6</li></v1.6><v1.9><li>1.9</li></v1.9></loadFolders>");
-        Assert.Equal(new[] { "1.6" }, LoadFolders.SelectVersionList(doc, "1.7.4990"));
+        Assert.Empty(LoadFolders.SelectVersionList(doc, "1.7.4990"));
+    }
+
+    [Fact]
+    public void SelectVersionList_MergesAllCompatibleVersionsInDeclaredOrder()
+    {
+        var doc = Doc("<loadFolders><v1.7.1><li>b</li></v1.7.1><v1.7><li>a</li></v1.7></loadFolders>");
+        Assert.Equal(new[] { "b", "a" }, LoadFolders.SelectVersionList(doc, "1.7.4990"));
     }
 
     [Fact]
