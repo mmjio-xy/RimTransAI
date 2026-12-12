@@ -118,4 +118,50 @@ public sealed class PatchEngineTests
         PatchEngine.Apply(doc, [patch], [], []);
         Assert.Equal("ludeon.rimworld", (string?)doc.Root!.Element("ThingDef")!.Attribute("MayRequire"));
     }
+
+    [Fact]
+    public void FindMod_RequiresExactName_NotTailMatch()
+    {
+        static XDocument Doc() => XDocument.Parse("<Defs><ThingDef><defName>X</defName><label>orig</label></ThingDef></Defs>");
+        var patch = XElement.Parse("""
+            <Patch>
+              <Operation Class="PatchOperationFindMod">
+                <mods><li>Bar</li></mods>
+                <match><Operation Class="PatchOperationAdd"><xpath>Defs/ThingDef[defName="X"]</xpath><value><description>bar</description></value></Operation></match>
+                <nomatch><Operation Class="PatchOperationAdd"><xpath>Defs/ThingDef[defName="X"]</xpath><value><description>none</description></value></Operation></nomatch>
+              </Operation>
+            </Patch>
+            """);
+
+        var tailOnly = Doc();
+        PatchEngine.Apply(tailOnly, [patch], ["Foo.Bar"], []);
+        Assert.Equal("none", (string?)tailOnly.Root!.Element("ThingDef")!.Element("description"));
+
+        var exact = Doc();
+        PatchEngine.Apply(exact, [patch], ["Bar"], []);
+        Assert.Equal("bar", (string?)exact.Root!.Element("ThingDef")!.Element("description"));
+    }
+
+    [Fact]
+    public void OperationReport_RecordsStateXPathAndStructuralChange()
+    {
+        var doc = XDocument.Parse("<Defs><ThingDef><defName>X</defName></ThingDef></Defs>");
+        var patch = XElement.Parse("""
+            <Patch>
+              <Operation Class="PatchOperationAdd">
+                <xpath>Defs/ThingDef[defName="X"]</xpath>
+                <value><description>d</description></value>
+              </Operation>
+            </Patch>
+            """);
+
+        var report = PatchEngine.ApplyWithReport(doc, [patch], [], []);
+
+        var operation = Assert.Single(report.Operations);
+        Assert.Equal(PatchEngine.PatchOperationState.Applied, operation.State);
+        Assert.Equal("PatchOperationAdd", operation.Class);
+        Assert.Equal("Defs/ThingDef[defName=\"X\"]", operation.XPath);
+        Assert.True(operation.StructuralChange > 0);
+        Assert.Equal(1, report.Applied);
+    }
 }

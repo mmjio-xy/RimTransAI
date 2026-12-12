@@ -145,7 +145,11 @@ public static class StaticLoader
             diagnostics.Add($"MayRequire 严格模式：跳过 {skippedByCondition} 个未激活 DLC/Mod 的 def。");
 
         var mergedDocument = new XDocument(mergedRoot);
-        var activeNames = mods.Select(m => m.PackageId).ToArray();
+        // §5.1：FindMod 比较活动显示名（About.xml name），缺显示名时回退包 ID；不使用尾段/模糊匹配。
+        var activeNames = mods
+            .Select(m => ModAbout.TryRead(m.RootPath)?.DisplayName ?? m.PackageId)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
         // §3 patch_may_add：未静态求值的补丁操作可能新增本引擎看不到的键，标记其 xpath 命中的 def。
         var patchMayAddDefs = new HashSet<string>(StringComparer.Ordinal);
         foreach (var (patchRoot, order, source) in patches)

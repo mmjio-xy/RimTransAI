@@ -17,7 +17,23 @@ public static class PatchEngine
     /// <summary>未知补丁操作（官方自定义 PatchOperation）：静态引擎不执行，只记录并在结果上标记 patch_may_add。</summary>
     public sealed record UnknownOperation(string Name, string? XPath);
 
-    public sealed record ApplyReport(int Applied, int Failed, IReadOnlyList<UnknownOperation> UnknownOperations);
+    /// <summary>逐操作结果状态：未知≠失败（官方记录错误后继续载入）。</summary>
+    public enum PatchOperationState { Applied, Failed, Unknown }
+
+    /// <summary>§5.1 逐操作报告：原始布尔、命中 XPath、结构变化量（元素+属性+文本长度近似）与诊断。</summary>
+    public sealed record PatchOperationReport(
+        int Index,
+        string Class,
+        string? XPath,
+        PatchOperationState State,
+        long StructuralChange,
+        IReadOnlyList<string> Diagnostics);
+
+    public sealed record ApplyReport(
+        int Applied,
+        int Failed,
+        IReadOnlyList<UnknownOperation> UnknownOperations,
+        IReadOnlyList<PatchOperationReport> Operations);
 
     private static readonly HashSet<string> KnownOperations = new(StringComparer.Ordinal)
     {
@@ -52,12 +68,40 @@ public static class PatchEngine
         var applied = 0;
         var failures = 0;
         var unknown = new List<UnknownOperation>();
+        var operations = new List<PatchOperationReport>();
+        var index = 0;
         foreach (var root in patchRoots)
         foreach (var operation in root.Elements())
         {
+            var opIndex = index++;
             var context = new PatchContext(document, activeModNames, diagnostics, sourceName, unknown);
             var unknownBefore = unknown.Count;
-            if (ApplyOperation(operation, context))
+            var diagnosticsBefore = diagnostics.Count;
+            var fingerprintBefore = Fingerprint(document);
+            bool result;
+            try
+            {
+                result = ApplyOperation(operation, context);
+            }
+            catch (Exception ex)
+            {
+                // §5.1：顶层逐操作隔离，单个坏操作不终止整批；异常记为失败并保留诊断。
+                diagnostics.Add($"补丁操作异常（已隔离）：{ResolveClass(operation)}: {ex.Message}");
+                result = false;
+            }
+            var structuralChange = Math.Max(0, Fingerprint(document) - fingerprintBefore);
+            var opDiagnostics = diagnostics.Skip(diagnosticsBefore).ToArray();
+            var state = unknown.Count > unknownBefore
+                ? PatchOperationState.Unknown
+                : result ? PatchOperationState.Applied : PatchOperationState.Failed;
+            operations.Add(new PatchOperationReport(
+                opIndex,
+                ResolveClass(operation),
+                (string?)operation.Element("xpath"),
+                state,
+                structuralChange,
+                opDiagnostics));
+            if (result)
             {
                 applied++;
             }
@@ -79,7 +123,27 @@ public static class PatchEngine
         {
             diagnostics.Add($"补丁操作共失败 {failures} 个（上限 50 条已记录）。");
         }
-        return new ApplyReport(applied, failures, unknown);
+        return new ApplyReport(applied, failures, unknown, operations);
+    }
+
+    /// <summary>结构指纹：元素数 + 属性数 + 文本总长；用于“是否发生替换/增删”的近似判定（不保留逐节点身份）。</summary>
+    private static long Fingerprint(XDocument document)
+    {
+        long elements = 0, attributes = 0, textLength = 0;
+        foreach (var node in document.DescendantNodes())
+        {
+            switch (node)
+            {
+                case XElement element:
+                    elements++;
+                    attributes += element.Attributes().Count();
+                    break;
+                case XText text:
+                    textLength += text.Value.Length;
+                    break;
+            }
+        }
+        return elements * 1_000_000 + attributes * 1_000 + textLength;
     }
 
     private sealed record PatchContext(XDocument Document, IReadOnlyList<string> ActiveModNames, List<string> Diagnostics,
@@ -340,10 +404,9 @@ public static class PatchEngine
             .Select(li => (li.Value ?? string.Empty).Trim())
             .Where(s => s.Length > 0)
             .ToArray() ?? [];
+        // §5.1：FindMod 取活动显示名精确相等（OrdinalIgnoreCase），不接受包 ID 尾段或模糊前缀。
         var active = mods.Any(m => context.ActiveModNames.Any(n =>
-            string.Equals(n, m, StringComparison.OrdinalIgnoreCase) ||
-            n.EndsWith("." + m, StringComparison.OrdinalIgnoreCase) ||
-            m.EndsWith("." + n, StringComparison.OrdinalIgnoreCase)));
+            string.Equals(n, m, StringComparison.OrdinalIgnoreCase)));
         var match = operation.Element("match");
         var nomatch = operation.Element("nomatch");
         return active
