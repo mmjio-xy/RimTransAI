@@ -8,7 +8,11 @@ using System.Xml.Linq;
 namespace RimTransAI.Loading;
 
 /// <summary>字段模型提取出的一个候选：建议路径（句柄化）与规范化路径（数字索引）。</summary>
-public sealed record ExtractedField(string Key, string NormalizedKey, string Text, bool IsOptional);
+public sealed record ExtractedField(string Key, string NormalizedKey, string Text, bool IsOptional)
+{
+    /// <summary>字段对应的 XML 元素（可空）；译文注入时用于把译文写回元素文本。</summary>
+    public XElement? Element { get; init; }
+}
 
 /// <summary>
 /// §8.2/§9 的字段路径模型：以 C# 类型元数据（<see cref="TypeMetadata"/>）逐字段遍历 Def XML，
@@ -84,7 +88,8 @@ public sealed class FieldPathExtractor
                         slateKey,
                         normalizedPath + "." + field.Name + ".slateRef",
                         slateText,
-                        field.MayTranslate));
+                        field.MayTranslate)
+                    { Element = child });
                 }
                 continue;
             }
@@ -155,7 +160,8 @@ public sealed class FieldPathExtractor
             key,
             normalizedPath + "." + field.Name + suffix,
             text,
-            field.MayTranslate));
+            field.MayTranslate)
+        { Element = element });
     }
 
     /// <summary>
@@ -179,7 +185,8 @@ public sealed class FieldPathExtractor
                 tKey is not null ? defName + "." + tKey : suggestedPath + "." + field.Name + "." + i,
                 normalizedPath + "." + field.Name + "." + i,
                 text,
-                field.MayTranslate));
+                field.MayTranslate)
+            { Element = items[i] });
         }
     }
 
